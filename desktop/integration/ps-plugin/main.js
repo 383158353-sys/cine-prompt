@@ -81,7 +81,7 @@ function syncInputs(){
   tile.addEventListener('mousedown',event=>{if(busy||event.button!==0||event.target===remove||event.target===annotate)return;referenceDrag={index,jobId:selectedJobId,x:event.clientX,y:event.clientY,moved:false};event.preventDefault();});
   container.appendChild(tile);
  });
- show('clear-reference',references.length>0);
+ show('clear-reference',references.length>0,'inline-flex');
 }
 async function openAnnotation(index){
  if(busy){status('正在处理…',true);return;}

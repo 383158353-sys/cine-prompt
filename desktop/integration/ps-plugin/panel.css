@@ -131,6 +131,13 @@ main::-webkit-scrollbar{display:none;}
 #refresh-selection{margin-left:0;}
 
 /* Clear-references: a small icon button matching the toolbar. */
-#clear-reference{width:32px;min-width:32px;height:28px;margin:6px 0 0;padding:0;color:#eee;background:#353535;border:1px solid #666;border-radius:4px;font:15px/1 "Segoe UI Symbol","Apple Color Emoji",sans-serif;cursor:pointer;}
+
+/* Reference strip: the add tile is a narrow toolbar column, same height as the thumbnails. */
+.dropzone{width:34px;min-width:34px;padding:4px 0;gap:6px;justify-content:center;}
+.dropzone button{display:flex;align-items:center;justify-content:center;width:26px;min-width:26px;height:26px;margin:0;padding:0;color:#eee;background:#3d3d3d;border:1px solid #666;border-radius:4px;font:16px/1 "Segoe UI Symbol","Apple Color Emoji",sans-serif;cursor:pointer;}
+.dropzone button:hover{background:#176fd1;border-color:#8ab4ff;}
+.dropzone button:disabled{opacity:.5;cursor:default;}
+/* Clear references lives in the top toolbar. */
+#clear-reference{margin-left:6px;font-size:15px;}
 #clear-reference:hover{background:#5a2f2f;border-color:#b66;}
 #clear-reference:disabled{opacity:.5;cursor:default;}
