@@ -132,7 +132,7 @@ function archiveCompleted(){if(job && job.source && job.state!=='uncertain'){loc
 
 function show(id, visible, display = "block") { const node = $(id),target=visible?display:"none";if(node.hidden!==!visible)node.hidden=!visible;if(node.style && node.style.display!==target)node.style.display=target; }
 const $ = id => document.getElementById(id);
-function scrubVoiceCopy(message){const text=String(message||'');if(!text||['starting','listening','stopping'].includes(voice.phase))return text;if(/语音/.test(text)&&/会话已结束|语音服务|请重新开始/.test(text))return '图片预处理暂不可用，已使用原图提交。';return text;}
+function scrubVoiceCopy(message){const text=String(message||'');if(!text||['starting','listening','stopping'].includes(voice.phase))return text;if(/语音/.test(text)&&/会话已结束|语音服务|请重新开始/.test(text))return '本机助手未开启，已改用原图直接提交。';return text;}
 function status(message, error = false) { $('status').textContent = scrubVoiceCopy(message); $('status').className = error ? 'error' : ''; }
 function matchesTaskDocument(doc, region){
  if(!doc||!region?.context)return false;
@@ -167,7 +167,7 @@ async function key() {
   try { const value = await storage.secureStorage.getItem('lk888-key'); return String.fromCharCode(...value); }
   catch (_) { throw new Error('请在设置中填写并保存 API Key。'); }
 }
-async function client() { const api=new MediaClient(await key());api.prepareImages=async images=>{try{const result=await voice.request('/images/prepare','POST',{images});if(!Array.isArray(result.images)||result.images.length!==images.length){const invalid=new Error('图片预处理返回无效，已改用原图直接提交。');invalid.prepareSkipped=true;throw invalid;}return result.images;}catch(error){if(error&&error.prepareSkipped)throw error;const skipped=new Error('图片预处理暂不可用，已使用原图提交。');skipped.prepareSkipped=true;throw skipped;}};return api; }
+async function client() { const api=new MediaClient(await key());api.prepareImages=async images=>{try{const result=await voice.request('/images/prepare','POST',{images});if(!Array.isArray(result.images)||result.images.length!==images.length){const invalid=new Error('图片预处理返回无效，已改用原图直接提交。');invalid.prepareSkipped=true;throw invalid;}return result.images;}catch(error){if(error&&error.prepareSkipped)throw error;const skipped=new Error('本机助手未开启，已改用原图直接提交。');skipped.prepareSkipped=true;throw skipped;}};return api; }
 async function withBusy(fn) {
   if (busy) { status('正在处理…', true); return; }
   const epoch = ++busyEpoch;
@@ -375,9 +375,9 @@ function tasksUI(){
   renderTasks();
  const history=$('history-list'),nextHistory=JSON.stringify([clearHistoryArmed,queue.jobs.map(j=>[j.id,j.title,!!j.closed])]);
   if(document.createElement && nextHistory!==historySignature){historySignature=nextHistory;history.innerHTML='';queue.jobs.forEach((record,index)=>{const number=record.number??(Number(record.title.match(/\d+$/)?.[0])||index+1),item=document.createElement('sp-action-button');item.textContent=String(number);item.title=record.title+(record.closed?' · 已关闭':'');item.setAttribute('aria-label',item.title);item.addEventListener('click',()=>withBusy(()=>openHistory(record.id)));history.appendChild(item);});if(queue.jobs.length){const clear=document.createElement('sp-action-button');clear.className='clear-history'+(clearHistoryArmed?' armed':'');clear.textContent=clearHistoryArmed?'确认清空全部记录':'清空历史记录';clear.addEventListener('click',onClearHistoryClick);history.appendChild(clear);}}
- show('history-list',historyOpen&&pageName!=='settings','grid');const historyLabel='🕘'+queue.jobs.length,historyTitle='历史记录 ('+queue.jobs.length+')';if($('tab-tasks').textContent!==historyLabel){$('tab-tasks').textContent=historyLabel;$('tab-tasks').title=historyTitle;}const selected=queue.jobs.find(j=>j.id===selectedJobId);$('panel-title').textContent=selected?.title||'局部改图';
+ show('history-list',historyOpen&&pageName!=='settings','grid');const historyLabel='🕘'+queue.jobs.length;if($('tab-tasks').textContent!==historyLabel){$('tab-tasks').textContent=historyLabel;$('tab-tasks').title='历史记录 ('+queue.jobs.length+')';}const selected=queue.jobs.find(j=>j.id===selectedJobId);$('panel-title').textContent=selected?.title||'局部改图';
 }
-function navigatePage(page){if(page==='settings'){voice.cancel();cancelOptimization();}pageName=page;show('editor',page!=='settings');show('task-page',true);show('settings',page==='settings');show('page-tabs',true,'flex');show('refresh-selection',page!=='settings','inline-block');show('tab-tasks',page!=='settings','inline-block');$('settings-toggle').textContent=page==='settings'?'返回':'设置';tasksUI();}
+function navigatePage(page){if(page==='settings'){voice.cancel();cancelOptimization();}pageName=page;show('editor',page!=='settings');show('task-page',true);show('settings',page==='settings');show('page-tabs',true,'flex');show('refresh-selection',page!=='settings','inline-block');show('tab-tasks',page!=='settings','inline-block');$('settings-toggle').textContent=page==='settings'?'↩':'⚙';tasksUI();}
 async function snapshot(id){const folder=await fs.getDataFolder(),meta=await folder.createFile(id+'.json',{overwrite:true}),mask=await folder.createFile(id+'.bin',{overwrite:true});const bytes=capture.maskData.imageData;await mask.write(bytes.buffer?bytes.buffer.slice(bytes.byteOffset||0,(bytes.byteOffset||0)+bytes.byteLength):bytes,{format:storage.formats.binary});await meta.write(JSON.stringify({bounds:capture.bounds,aspectRatio:capture.aspectRatio,aspectRatioMatched:capture.aspectRatioMatched,context:capture.context,documentWidth:capture.documentWidth,documentHeight:capture.documentHeight,sourceImage,references,mask:{width:capture.maskData.width,height:capture.maskData.height,components:1,sourceBounds:capture.maskData.sourceBounds}}));}
 async function snapshotReferences(id){const folder=await fs.getDataFolder(),meta=await folder.createFile(id+'.json',{overwrite:true});await meta.write(JSON.stringify({references}));}
 async function restoreReferences(id){const folder=await fs.getDataFolder(),meta=JSON.parse(await(await folder.getEntry(id+'.json')).read());return Array.isArray(meta.references)?meta.references:[];}
@@ -665,21 +665,29 @@ function snapshotDrop(transfer){
   const files=[],locations=[],seen=new Set();
   let text='';
   if(transfer&&typeof transfer.getData==='function'){
-    for(const type of ['text/uri-list','text/plain','text/html','URL','text/x-moz-url']){
+    for(const type of ['text/uri-list','public.file-url','public.url','text/plain','text/html','URL','text/x-moz-url']){
       try{const value=transfer.getData(type);if(value)text+='\n'+value;}catch(_){}
     }
   }
   const remember=(value,name)=>{
     const raw=String(value||'').trim();
     if(!raw)return;
-    const native=windowsImagePath(raw);
+    let native=windowsImagePath(raw);
+    if(!native){
+      // Finder may provide only a POSIX path or file URL to a UXP drop.
+      const local=raw.match(/^file:\/\/(?:localhost)?(\/[^\r\n]+)$/i);
+      if(local){
+        try{native=decodeURIComponent(local[1]);}catch(_){}
+      }else if(raw.startsWith('/'))native=raw;
+      if(native&&!imageExtension(native))native='';
+    }
     const urls=[];
     if(/^file:\/\//i.test(raw))urls.push(raw);
     for(const url of fileUrlsFor(native||raw))if(!urls.includes(url))urls.push(url);
     const key=(native||urls[0]||'').toLowerCase();
     if(!key||seen.has(key))return;
     seen.add(key);
-    locations.push({path:native,urls,name:name||(native?native.split('\\').pop():'')});
+    locations.push({path:native,urls,name:name||(native?native.split(/[\\/]/).pop():'')});
   };
   const take=file=>{
     const captured=captureDroppedFile(file);
@@ -756,7 +764,7 @@ async function payloadsFromLocations(locations){
   }catch(error){
     if(payloads.length)return payloads;
     const message=String(error&&error.message||'');
-    if(/未开启|未连接|没有这个接口|拖入服务|助手/.test(message))throw new Error('本机图片拖入服务未开启。请重新打开插件面板后重试，或复制图片后按 ⌘/Ctrl+V，也可点“添加图片”。');
+    if(/未开启|未连接|没有这个接口|拖入服务|助手/.test(message))throw new Error('本机图片拖入服务未开启。请双击“打开局部改图插件.cmd”后重试，或复制图片后按 Ctrl+V，也可点“添加图片”。');
     return payloads;
   }
 }
@@ -828,7 +836,7 @@ function dragLooksLikeFiles(event){
   if(!types)return true;
   const list=Array.from(types).map(type=>String(type).toLowerCase());
   if(!list.length)return true;
-  return list.some(type=>type==='files'||type.includes('file')||type==='text/uri-list'||type==='application/x-moz-file');
+  return list.some(type=>type!=='text/plain'&&type!=='text/html');
 }
 function unresolvedDrop(target){
   if(dropArm&&dropArm.done)return;
@@ -957,7 +965,7 @@ async function init() {
   document.addEventListener('mousemove',moveReferenceOnPointer);
   document.addEventListener('mouseup',endReferencePointer);
   const imageRow=$('images-row'),dropzone=$('dropzone');
-  const acceptDrag=event=>{event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect='copy';dropzone.classList.add('dragging');if(dragLooksLikeFiles(event))return armDropOverlay(event);};
+  const acceptDrag=event=>{event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect='copy';dropzone.classList.add('dragging');if(!referenceDrag&&(dropzone.contains?.(event.target)||imageRow.contains?.(event.target)||dragLooksLikeFiles(event)))return armDropOverlay(event);};
   const handleImageDrop=event=>{
     const snap=snapshotDrop(event&&event.dataTransfer);
     event.preventDefault();event.stopPropagation?.();dropzone.classList.remove('dragging');

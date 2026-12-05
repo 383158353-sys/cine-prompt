@@ -115,39 +115,27 @@ html,body{height:100%;}
 .mm-add{margin:6px 0;font-size:11px;color:#aaa;} .mm-add summary{cursor:pointer;}
 .mm-misc{margin-top:10px;border-top:1px solid #444;padding-top:6px;}
 
-/* Panel scroll: the prompt scrolls inside its own box; the whole panel scrolls with the wheel,
-   with its scrollbar pushed past the clipped right edge so it stays hidden. */
-/* body is the scroll container; no positioned wrapper, so UXP's native textarea keeps
-   keyboard focus. macOS overlay scrollbars stay hidden until scrolling. */
+/* --- Mac UI tweaks (CSS only; no logic changes) --- */
+/* body is the scroll container (no positioned wrapper, so the native textarea keeps keyboard focus). */
 html{height:100%;}
 body{height:100%;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;}
 body::-webkit-scrollbar{display:none;}
 #settings{max-height:none;overflow:visible;}
-
-/* Toolbar: one row of icon buttons at any panel width. */
+/* Top toolbar: one row of icon buttons at any panel width: ⛶ ＋ 🗑 🕘 ↻ ⚙ */
 .editor-toolbar{flex-wrap:nowrap;}
 .editor-toolbar button{width:32px;min-width:32px;padding:0;font-size:17px;}
 #tab-tasks{width:auto;min-width:32px;padding:0 6px;font-size:13px;}
-#refresh-selection,#tab-edit,#reload-panel,#settings-toggle,.history-anchor{margin-left:6px;}
+#refresh-selection,#tab-edit,#clear-reference,#reload-panel,#settings-toggle,.history-anchor{margin-left:6px;}
 #refresh-selection{margin-left:0;}
-
-/* Clear-references: a small icon button matching the toolbar. */
-#clear-reference{width:32px;min-width:32px;height:28px;margin:6px 0 0;padding:0;color:#eee;background:#353535;border:1px solid #666;border-radius:4px;font:15px/1 "Segoe UI Symbol","Apple Color Emoji",sans-serif;cursor:pointer;}
+#clear-reference{font-size:16px;}
 #clear-reference:hover{background:#5a2f2f;border-color:#b66;}
 #clear-reference:disabled{opacity:.5;cursor:default;}
-
-/* Add-reference: a narrow "+" tile the same height as the thumbnails. */
-.images-row .dropzone{width:32px;min-width:32px;height:96px;padding:0;gap:0;}
-.images-row .dropzone #add-reference{display:flex;align-items:center;justify-content:center;width:100%;height:100%;margin:0;padding:0;color:#ddd;background:transparent;border:0;font-size:20px;cursor:pointer;}
-.images-row .dropzone:hover{background:#464646;border-color:#888;}
-.images-row .dropzone #add-reference:disabled{opacity:.5;cursor:default;}
-/* Clear-references now sits in the top toolbar. */
-#clear-reference{width:32px;min-width:32px;height:32px;margin:0 0 0 6px;font-size:16px;}
-#voice-prompt{display:none;}
-
-/* The narrow add tile holds two stacked icon buttons: add (top) and paste (bottom). */
-.images-row .dropzone{display:flex;flex-direction:column;}
-.images-row .dropzone #add-reference,.images-row .dropzone #paste-reference{display:flex;flex:1 1 0;align-items:center;justify-content:center;width:100%;height:auto;min-height:0;margin:0;padding:0;color:#eee;background:transparent;border:0;cursor:pointer;}
+/* Add tile: narrow strip, same height as thumbnails, ＋ add over 📋 paste. */
+.images-row .dropzone{display:flex;flex-direction:column;width:32px;min-width:32px;height:96px;padding:0;gap:0;}
+.images-row .dropzone:hover{border-color:#888;}
+.images-row .dropzone #add-reference,.images-row .dropzone #paste-reference{display:flex;flex:1 1 0;align-items:center;justify-content:center;width:100%;min-height:0;margin:0;padding:0;color:#eee;background:transparent;border:0;cursor:pointer;}
 .images-row .dropzone #add-reference{font-size:22px;border-bottom:1px dashed #666;}
 .images-row .dropzone #paste-reference{font-size:15px;}
 .images-row .dropzone #add-reference:hover,.images-row .dropzone #paste-reference:hover{background:#4a4a4a;}
+.images-row .dropzone #add-reference:disabled,.images-row .dropzone #paste-reference:disabled{opacity:.5;cursor:default;}
+#voice-prompt{display:none;}
