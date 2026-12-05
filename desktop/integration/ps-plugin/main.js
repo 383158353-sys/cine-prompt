@@ -448,6 +448,7 @@ function refitMask(mask,fromBounds,toBounds){
  }
  return {...mask,width:dstW,height:dstH,imageData:out,sourceBounds:toBounds};
 }
+function releasePixels(image){if(image&&typeof image.dispose==='function'){try{image.dispose();}catch(_){}}}
 function useCapturedPixels(nextCapture){
  const imageData=nextCapture?.imageData?.imageData,actual=nextCapture?.imageData?.sourceBounds,requested=nextCapture?.bounds||{};
  if(!imageData||!(imageData.width>0)||!(imageData.height>0))throw new Error('没有读到选区画面。请重新圈选后再点读取选区。');
@@ -480,15 +481,23 @@ async function readSelection(aspectOverride, preserveCurrent = false) {
   if(!selectionBounds||!(selectionBounds.width>0)||!(selectionBounds.height>0))throw new Error('请先在 PS 用框选或套索圈出区域。');
   const configuredRatio=$('output-size').value||'original';
   const aspectRatio=aspectOverride||(configuredRatio==='original'?closestStandardAspect(selectionBounds.width,selectionBounds.height):configuredRatio);
+  // The previous frame still owns an imaging slot until it is disposed;
+  // getSelection/getPixels wait forever while that slot is taken.
+  releasePixels(capture?.imageData?.imageData);
   const nextCapture = await ps.captureSelection('copyMerged', false, false, {tight:true,padding:8,aspectRatio,selectionBounds});
-  if(epoch!==selectionEpoch)return;
+  if(epoch!==selectionEpoch){releasePixels(nextCapture?.imageData?.imageData);return;}
   nextCapture.aspectRatio=aspectRatio;
   nextCapture.aspectRatioMatched=nextCapture.aspectRatioMatched!==false;
   nextCapture.documentWidth = documentWidth; nextCapture.documentHeight = documentHeight;
-  const imageData = useCapturedPixels(nextCapture);
-  const pixels=await imageData.getData({chunky:true});
+  let imageData;
+  try{imageData=useCapturedPixels(nextCapture);}
+  catch(error){releasePixels(nextCapture?.imageData?.imageData);throw error;}
+  const pixelWidth=imageData.width, pixelHeight=imageData.height, pixelComponents=imageData.components;
+  let pixels;
+  try{pixels=await imageData.getData({chunky:true});}
+  finally{releasePixels(imageData);}
   if(epoch!==selectionEpoch)return;
-  const encoded=pngRGBA(imageData.width,imageData.height,pixels,imageData.components);
+  const encoded=pngRGBA(pixelWidth,pixelHeight,pixels,pixelComponents);
   const image='data:image/png;base64,'+fileUtils.arrayBufferToBase64(encoded);
   // A completed task keeps its original capture for later result placement.
   // Continue in a fresh draft on the same editor, carrying all user inputs forward.
@@ -516,7 +525,7 @@ async function readSelection(aspectOverride, preserveCurrent = false) {
   show('selection-gate', false);
   show('preview-box',true);
   $('preview').src = image;
-  $('selection-size').textContent = imageData.width + ' × ' + imageData.height + ' · ' + aspectRatio;
+  $('selection-size').textContent = pixelWidth + ' × ' + pixelHeight + ' · ' + aspectRatio;
   syncInputs();
   status(capture.aspectRatioMatched?'已读取选区。参考图按最近模型比例补入上下文，回填仍由原套索蒙版限制。':'画布空间不足以使用所选模型比例，将按原选区范围生成。');
   try{await saveCurrent();}catch(error){status('已读取选区，但保存草稿失败：'+(error.message||error),true);}
