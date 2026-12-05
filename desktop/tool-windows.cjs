@@ -54,7 +54,14 @@ function dropWindow(initialId,{pinned=false}={}){
       const ok=v=>Number.isFinite(v);
       // The plugin sends the image strip's screen rectangle; cover exactly that.
       if(ok(state.left)&&ok(state.top)&&state.width>=40&&state.height>=40&&state.width<=1200&&state.height<=600){
-        win.setBounds({x:Math.round(state.left),y:Math.round(state.top),width:Math.round(state.width),height:Math.max(90,Math.round(state.height))});
+        // Photoshop's screen coordinates don't share Electron's origin on multi-monitor setups,
+        // so place the rectangle relative to the live cursor instead of using left/top as-is.
+        const w=Math.round(state.width),h=Math.max(90,Math.round(state.height));
+        let x=state.left,y=state.top;
+        if(ok(state.x)&&ok(state.y)){x=cursor.x-(state.x-state.left);y=cursor.y-(state.y-state.top);}
+        x=Math.max(area.x,Math.min(Math.round(x),area.x+area.width-w));
+        y=Math.max(area.y,Math.min(Math.round(y),area.y+area.height-h));
+        win.setBounds({x,y,width:w,height:h});
       }else{
         win.setSize(280,180);
         win.setPosition(Math.max(area.x,Math.min(cursor.x-140,area.x+area.width-280)),Math.max(area.y,Math.min(cursor.y-50,area.y+area.height-180)));
