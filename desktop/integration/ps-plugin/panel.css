@@ -137,10 +137,15 @@ body::-webkit-scrollbar{display:none;}
 #clear-reference:disabled{opacity:.5;cursor:default;}
 
 /* Add-reference: a narrow "+" tile the same height as the thumbnails. */
-.images-row .dropzone{width:32px;min-width:32px;height:96px;padding:0;gap:0;}
+.images-row .dropzone{width:34px;min-width:34px;height:96px;padding:6px 0;gap:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;}
 .images-row .dropzone #add-reference{display:flex;align-items:center;justify-content:center;width:100%;height:100%;margin:0;padding:0;color:#ddd;background:transparent;border:0;font-size:20px;cursor:pointer;}
 .images-row .dropzone:hover{background:#464646;border-color:#888;}
 .images-row .dropzone #add-reference:disabled{opacity:.5;cursor:default;}
 /* Clear-references now sits in the top toolbar. */
 #clear-reference{width:32px;min-width:32px;height:32px;margin:0 0 0 6px;font-size:16px;}
 #voice-prompt{display:none;}
+
+/* The add tile holds two stacked icon buttons: ＋ add, 📋 paste. */
+.images-row .dropzone #add-reference,.images-row .dropzone #paste-reference{display:flex;align-items:center;justify-content:center;width:26px;min-width:26px;height:26px;flex:0 0 26px;margin:0;padding:0;color:#eee;background:#3d3d3d;border:1px solid #666;border-radius:4px;font:16px/1 "Segoe UI Symbol","Apple Color Emoji",sans-serif;cursor:pointer;}
+.images-row .dropzone #add-reference:hover,.images-row .dropzone #paste-reference:hover{background:#176fd1;border-color:#8ab4ff;}
+.images-row .dropzone #paste-reference:disabled{opacity:.5;cursor:default;}
