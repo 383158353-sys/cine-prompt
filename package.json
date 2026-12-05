@@ -1,7 +1,7 @@
 {
   "name": "cine-prompt-local",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.2",
   "main": "desktop/main.cjs",
   "license": "MIT",
   "type": "module",
@@ -123,15 +123,20 @@
       "desktop/**/*",
       "public/brand-icon.png",
       "package.json",
-      "node_modules/**/*"
+      "node_modules/**/*",
+      "!**/.env*",
+      "!**/local-data/**",
+      "!**/mac-start.log",
+      "!**/desktop/package/**",
+      "!**/desktop/integration/**"
     ],
     "extraResources": [
       {
-        "from": "desktop/package/ps-plugin",
+        "from": "desktop/integration/ps-plugin",
         "to": "ps-plugin"
       },
       {
-        "from": "desktop/package/ps-companion",
+        "from": "desktop/integration/ps-companion",
         "to": "ps-companion"
       }
     ],
@@ -148,7 +153,24 @@
       "createStartMenuShortcut": true,
       "shortcutName": "影词魔方",
       "deleteAppDataOnUninstall": false
-    }
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.graphics-design",
+      "identity": null,
+      "artifactName": "CinePrompt-Photoshop-Mac-${arch}.${ext}"
+    },
+    "protocols": [
+      {
+        "name": "影词魔方 PS 联动",
+        "schemes": [
+          "cineprompt"
+        ]
+      }
+    ]
   },
   "engines": {
     "node": ">=22"

@@ -1,0 +1,6 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>
+body{margin:0;background:rgba(35,105,220,.92);color:white;font:16px system-ui;display:grid;place-content:center;height:100vh;text-align:center;border:3px dashed #fff;box-sizing:border-box}p{font-size:12px;max-width:230px}button{border:0;border-radius:8px;padding:8px;cursor:pointer}
+</style><strong id="title">松手添加参考图</strong><p id="notice">支持 PNG、JPG、WebP</p><button onclick="window.cineTool.send({type:'cancel'})">关闭</button><script>
+window.addEventListener('message',event=>{if(event.data?.type==='mode'&&event.data.pinned){document.getElementById('title').textContent='常驻接图';document.getElementById('notice').textContent='切换软件后仍置顶，可连续拖入图片';}if(event.data?.type==='received')document.getElementById('notice').textContent='已接收 '+event.data.count+' 张图片，回到对应 PS 任务即可看到。可以继续拖入。';if(event.data?.type==='error')document.getElementById('notice').textContent=event.data.message;});
+window.cineTool.send({type:'ready'});
+</script></html>

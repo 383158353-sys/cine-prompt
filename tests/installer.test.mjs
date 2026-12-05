@@ -30,7 +30,9 @@ test('desktop installer bundles the PS plugin and keeps local data on uninstall'
   const main=fs.readFileSync(path.join(root,'desktop/main.cjs'),'utf8');
   assert.match(main,/setAlwaysOnTop/);
   assert.match(main,/bridge\/activity/);
-  assert.match(main,/UXP.*Plugins.*External/s);
+  const pluginMain=fs.readFileSync(path.join(root,'desktop/plugin-service-main.cjs'),'utf8');
+  assert.match(pluginMain,/UXP.*Plugins.*External/s);
+  assert.doesNotMatch(main,/fs\.cpSync\(source,target/,'standalone CinePrompt must not overwrite installed Photoshop plugins');
   assert.match(main,/startPhotoshopHelper/);
 });
 

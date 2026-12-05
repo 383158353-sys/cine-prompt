@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {PassThrough} from 'node:stream';
+import {EventEmitter,once} from 'node:events';
+const require=createRequire(import.meta.url);
+const {createVoiceServer}=require('../desktop/integration/ps-companion/scripts/voice-server.cjs');
+test('pinned receiver retains images until the original task acknowledges them',async t=>{
+  const windows=[];
+  const server=createVoiceServer({spawnWorker(){const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.stdin=new PassThrough();child.kill=()=>child.emit('exit');process.nextTick(()=>child.stdout.write('{"type":"ready"}\n'));return child;},dropWindowLauncher(id,options){const child=new EventEmitter();windows.push({id,options,child});return child;}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const base=`http://127.0.0.1:${server.address().port}`;
+  const call=async(route,body)=>{const response=await fetch(base+route,{method:body?'POST':'GET',headers:{'X-PS-Local-Voice':'1',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:response.status,data:await response.json()};};
+  const {data:{id}}=await call('/drop/pin',{jobId:'task-A'});
+  assert.equal(windows[0].options.pinned,true);
+  assert.equal((await call('/drop/pin',{jobId:'task-A'})).data.id,id);assert.equal(windows.length,1);
+  await call('/drop/upload?id='+id,{references:[{name:'a.png',data:'data:image/png;base64,aGVsbG8='}]});
+  assert.equal((await call('/drop/poll?id='+id+'&jobId=task-B')).status,409);
+  const first=await call('/drop/poll?id='+id+'&jobId=task-A');assert.equal(first.data.references.length,1);
+  assert.equal((await call('/drop/poll?id='+id+'&jobId=task-A')).data.references.length,1,'hidden panel polling must not consume images');
+  assert.equal((await call('/drop/ack',{id,jobId:'task-B',ids:[]})).status,404);
+  await call('/drop/ack',{id,jobId:'task-A',ids:first.data.references.map(ref=>ref.deliveryId)});
+  assert.equal((await call('/drop/poll?id='+id+'&jobId=task-A')).data.references.length,0);
+  windows[0].child.emit('exit');assert.equal((await call('/drop/poll?id='+id+'&jobId=task-A')).data.closed,true);
+});

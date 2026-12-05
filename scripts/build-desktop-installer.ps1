@@ -6,18 +6,13 @@ if(!$npm -and (Test-Path -LiteralPath 'C:\Program Files\nodejs\npm.cmd')){$npm='
 if(!$npm){throw 'Node.js/npm was not found.'}
 $nodeBin=Split-Path -Parent $npm
 if(($env:Path -split ';') -notcontains $nodeBin){$env:Path=$nodeBin+';'+$env:Path}
-if([string]::IsNullOrWhiteSpace($PluginSource)){$PluginSource='D:\PS2025\ps-local-edit\plugin'}
-if(!(Test-Path -LiteralPath (Join-Path $PluginSource 'manifest.json'))){throw 'Photoshop plugin source was not found.'}
-$stage=Join-Path $root 'desktop\package\ps-plugin'
-if(Test-Path -LiteralPath $stage){Remove-Item -LiteralPath $stage -Recurse -Force}
-New-Item -ItemType Directory -Force -Path $stage | Out-Null
-Get-ChildItem -LiteralPath $PluginSource -Force | Copy-Item -Destination $stage -Recurse -Force
-$companion=Join-Path $root 'desktop\package\ps-companion\scripts'
-New-Item -ItemType Directory -Force -Path $companion | Out-Null
-Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PluginSource) 'scripts') -Filter '*.ps1' | Copy-Item -Destination $companion -Force
-Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PluginSource) 'scripts\voice-server.cjs') -Destination $companion -Force
+# Keep the tested cross-platform integration together with the desktop app.
+# voice-server.cjs is embedded in the app, not launched as a standalone helper.
+$integration=Join-Path $root 'desktop\integration'
+if(!(Test-Path -LiteralPath (Join-Path $integration 'ps-plugin\manifest.json'))){throw 'Bundled Photoshop plugin was not found.'}
+if(!(Test-Path -LiteralPath (Join-Path $integration 'ps-companion\scripts\voice-server.cjs'))){throw 'Bundled Photoshop connection service was not found.'}
 & $npm run build
 if($LASTEXITCODE -ne 0){throw 'Frontend build failed.'}
 & (Join-Path $root 'node_modules\.bin\electron-builder.cmd') --win nsis
 if($LASTEXITCODE -ne 0){throw 'Desktop installer build failed.'}
-Remove-Item -LiteralPath (Join-Path $root 'desktop\package') -Recurse -Force
+

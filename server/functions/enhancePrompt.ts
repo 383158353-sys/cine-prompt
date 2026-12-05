@@ -1352,12 +1352,21 @@ export default async function(req) {
 
       const repairContext = (body.raw_input || '').toString().trim();
       let repairPromptText = `${PRODUCTION_DESIGN_REPAIR_SKILL}\n\n用户上传了一张场景图，并在图上用红色圆圈/椭圆标注了需要修复的错误区域，可能还附有红色文字说明。请根据用户的标注生成精准的局部修复提示词。\n\n标注说明：\n- 红色圆圈/椭圆 = 用户标记的需要修复的错误区域\n- 红色文字 = 用户对该区域的修改说明\n\n请根据图中标注的区域和文字说明，生成精准的局部修复提示词。遵循最小修改原则——只修复用户标注的区域，保持其余部分完全不变。`;
-      const repairPalette = normalizeColorPalette(body.color_palette, 'environment');
+      const hdUpscale = body.hd_upscale === true;
+      if (hdUpscale) {
+        repairPromptText = `根据随请求提供的原图，写一份可直接用于图像模型的高清放大提示词。先辨认原图中已有的物件、人物及可见属性，再将图中实际可见的细节写入最终提示词，不要只罗列通用画质关键词。
+物件：按实际材质和位置描述纹理、粗糙度、反光、边缘和使用痕迹。人物：保持同一人的身份与五官，按原图描述面部皮肤质感、发型和发丝走向、衣料纹理。模糊区域只根据已有轮廓、色块和邻近材质作保守描述，不凭空指定物品、文字、图案或五官细节。
+全图只提高分辨率和清晰度并恢复可信的原有质感。严格保持构图、画幅、机位、透视、人物身份、五官、表情、姿势、发型、物件种类、数量、位置、比例、颜色、光影和景深。禁止增删、替换、重绘、美化或改变风格。
+用中文和英文分别写出完整的高清放大提示词；补充说明仅在符合上述限制时采用。`;
+      }
+      const repairPalette = hdUpscale ? undefined : normalizeColorPalette(body.color_palette, 'environment');
       if (repairContext) {
         repairPromptText += `\n\n用户补充的文字描述：${repairContext}`;
       }
-      repairPromptText += sharedContextInstruction;
-      repairPromptText += `\n\n请严格以JSON返回，包含title/scene_analysis/repair_prompt_zh/repair_prompt_en/negative_constraints/tags。\n- repair_prompt_zh = 中文修复提示词（可直接复制使用），格式：保持原图……不要改变……只修改以下区域：（根据标注逐一列出修改项）……最终要求……\n- repair_prompt_en = English Repair Prompt\n- negative_constraints = 负向约束（中文）\n- scene_analysis = 中文简述用户标注了哪些区域以及你将如何修复\n- title = 简短中文标题\n- tags = 3-5个中文标签`;
+      if (!hdUpscale) repairPromptText += sharedContextInstruction;
+      repairPromptText += hdUpscale
+        ? `\n\n以 JSON 返回 title、scene_analysis（简述原图识别结果）、repair_prompt_zh（完整中文高清放大提示词）、repair_prompt_en（完整英文高清放大提示词）、negative_constraints 和 tags。`
+        : `\n\n请严格以JSON返回，包含title/scene_analysis/repair_prompt_zh/repair_prompt_en/negative_constraints/tags。\n- repair_prompt_zh = 中文修复提示词（可直接复制使用），格式：保持原图……不要改变……只修改以下区域：（根据标注逐一列出修改项）……最终要求……\n- repair_prompt_en = English Repair Prompt\n- negative_constraints = 负向约束（中文）\n- scene_analysis = 中文简述用户标注了哪些区域以及你将如何修复\n- title = 简短中文标题\n- tags = 3-5个中文标签`;
 
       const repairArgs = { prompt: repairPromptText, response_json_schema: REPAIR_SCHEMA, file_urls: repairFileUrls };
       if (model) repairArgs.model = model;
@@ -1378,6 +1387,7 @@ export default async function(req) {
         scene_analysis: repairResult.scene_analysis || '',
         negative_constraints: repairResult.negative_constraints || '',
         tags: repairResult.tags || [],
+        hd_upscale: hdUpscale,
         cleaned_input: repairContext,
         color_palette: repairPalette,
         mode: 'repair'

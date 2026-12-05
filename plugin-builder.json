@@ -1,0 +1,53 @@
+{
+  "appId": "com.local.lk888.psedit.desktop",
+  "productName": "局部改图",
+  "extraMetadata": {
+    "name": "ps-local-edit-desktop",
+    "main": "desktop/plugin-service-main.cjs"
+  },
+  "directories": {
+    "output": "release-plugin"
+  },
+  "files": [
+    "desktop/**/*",
+    "package.json",
+    "!**/desktop/package/**",
+    "!**/desktop/integration/**",
+    "!node_modules/**/*"
+  ],
+  "protocols": [
+    {
+      "name": "局部改图 PS 原生连接",
+      "schemes": [
+        "pslocaledit"
+      ]
+    }
+  ],
+  "mac": {
+    "target": [
+      "dir"
+    ],
+    "identity": null,
+    "category": "public.app-category.graphics-design"
+  },
+  "win": {
+    "target": [
+      "zip"
+    ],
+    "artifactName": "PS-LocalEdit-Windows.zip",
+    "signAndEditExecutable": false
+  },
+  "extraResources": [
+    {
+      "from": "desktop/integration/ps-plugin",
+      "to": "ps-plugin"
+    },
+    {
+      "from": "desktop/integration/ps-companion",
+      "to": "ps-companion"
+    }
+  ],
+  "electronDist": "node_modules/electron/dist",
+  "asar": false,
+  "npmRebuild": false
+}
