@@ -7,8 +7,8 @@ async function request(route,body){
   const response=await fetch(base+route,{method:body?'POST':'GET',headers:{'X-PS-Local-Voice':'1',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   const value=await response.json();if(!response.ok)throw new Error(value.message||'图片操作失败');return value;
 }
-function toolWindow(file,{width=420,height=420}={}){
-  const win=new BrowserWindow({width,height,show:false,alwaysOnTop:true,skipTaskbar:true,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'tool-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+function toolWindow(file,{width=420,height=420,frame=true}={}){
+  const win=new BrowserWindow({width,height,frame,show:false,alwaysOnTop:true,skipTaskbar:true,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'tool-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   win.setAlwaysOnTop(true,'floating');
   const child=new EventEmitter();child.exitCode=null;child.kill=()=>{if(!win.isDestroyed())win.destroy();};
   win.on('closed',()=>{child.exitCode=0;child.emit('exit',0);});
@@ -30,7 +30,7 @@ function annotationWindow(id){
   ipcMain.on('cine:tool',listener);win.on('closed',()=>ipcMain.removeListener('cine:tool',listener));return child;
 }
 function dropWindow(initialId,{pinned=false}={}){
-  const {win,child}=toolWindow('drop.html',{width:280,height:180});
+  const {win,child}=toolWindow('drop.html',{width:280,height:180,frame:pinned});
   let sessionId=initialId,gen=-1,updating=false;
   if(pinned)win.setTitle('局部改图 · 常驻接图');
   if(process.platform==='darwin' || pinned)win.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true});
@@ -51,7 +51,14 @@ function dropWindow(initialId,{pinned=false}={}){
       if(state.action!=='show'){win.hide();return;}
       sessionId=state.id;
       const cursor=screen.getCursorScreenPoint(),area=screen.getDisplayNearestPoint(cursor).workArea;
-      win.setPosition(Math.max(area.x,Math.min(cursor.x-140,area.x+area.width-280)),Math.max(area.y,Math.min(cursor.y-50,area.y+area.height-180)));
+      const ok=v=>Number.isFinite(v);
+      // The plugin sends the image strip's screen rectangle; cover exactly that.
+      if(ok(state.left)&&ok(state.top)&&state.width>=40&&state.height>=40&&state.width<=1200&&state.height<=600){
+        win.setBounds({x:Math.round(state.left),y:Math.round(state.top),width:Math.round(state.width),height:Math.max(90,Math.round(state.height))});
+      }else{
+        win.setSize(280,180);
+        win.setPosition(Math.max(area.x,Math.min(cursor.x-140,area.x+area.width-280)),Math.max(area.y,Math.min(cursor.y-50,area.y+area.height-180)));
+      }
       win.showInactive();
     }catch{}finally{updating=false;}
   },process.platform==='darwin'?65:200);
