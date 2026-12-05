@@ -117,10 +117,11 @@ html,body{height:100%;}
 
 /* Panel scroll: the prompt scrolls inside its own box; the whole panel scrolls with the wheel,
    with its scrollbar pushed past the clipped right edge so it stays hidden. */
-html,body{height:100%;overflow:hidden;}
-main{position:absolute;top:0;left:0;bottom:0;right:-24px;padding:14px 38px 14px 14px;overflow-x:hidden;overflow-y:scroll;scrollbar-width:none;}
-main::-webkit-scrollbar{display:none;}
-.prompt-editor textarea{overflow-y:scroll;}
+/* body is the scroll container; no positioned wrapper, so UXP's native textarea keeps
+   keyboard focus. macOS overlay scrollbars stay hidden until scrolling. */
+html{height:100%;}
+body{height:100%;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;}
+body::-webkit-scrollbar{display:none;}
 #settings{max-height:none;overflow:visible;}
 
 /* Toolbar: one row of icon buttons at any panel width. */
@@ -134,3 +135,12 @@ main::-webkit-scrollbar{display:none;}
 #clear-reference{width:32px;min-width:32px;height:28px;margin:6px 0 0;padding:0;color:#eee;background:#353535;border:1px solid #666;border-radius:4px;font:15px/1 "Segoe UI Symbol","Apple Color Emoji",sans-serif;cursor:pointer;}
 #clear-reference:hover{background:#5a2f2f;border-color:#b66;}
 #clear-reference:disabled{opacity:.5;cursor:default;}
+
+/* Add-reference: a narrow "+" tile the same height as the thumbnails. */
+.images-row .dropzone{width:32px;min-width:32px;height:96px;padding:0;gap:0;}
+.images-row .dropzone #add-reference{display:flex;align-items:center;justify-content:center;width:100%;height:100%;margin:0;padding:0;color:#ddd;background:transparent;border:0;font-size:20px;cursor:pointer;}
+.images-row .dropzone:hover{background:#464646;border-color:#888;}
+.images-row .dropzone #add-reference:disabled{opacity:.5;cursor:default;}
+/* Clear-references now sits in the top toolbar. */
+#clear-reference{width:32px;min-width:32px;height:32px;margin:0 0 0 6px;font-size:16px;}
+#voice-prompt{display:none;}
