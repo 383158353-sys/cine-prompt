@@ -787,6 +787,13 @@ function dragPoint(event){
   const x=Number(event&&event.screenX),y=Number(event&&event.screenY),point={};
   if(Number.isFinite(x))point.x=x;
   if(Number.isFinite(y))point.y=y;
+  // Screen rectangle of the image strip, so the helper puts its drop window exactly over it.
+  const row=$('images-row'),rect=row&&typeof row.getBoundingClientRect==='function'?row.getBoundingClientRect():null;
+  const cx=Number(event&&event.clientX),cy=Number(event&&event.clientY);
+  if(rect&&rect.width>0&&rect.height>0&&Number.isFinite(x)&&Number.isFinite(y)&&Number.isFinite(cx)&&Number.isFinite(cy)){
+    point.left=Math.round(x-cx+rect.left);point.top=Math.round(y-cy+rect.top);
+    point.width=Math.round(rect.width);point.height=Math.round(rect.height);
+  }
   return point;
 }
 function releaseDropOverlay(){
@@ -974,7 +981,11 @@ async function init() {
   document.addEventListener('mousemove',moveReferenceOnPointer);
   document.addEventListener('mouseup',endReferencePointer);
   const imageRow=$('images-row'),dropzone=$('dropzone');
-  const acceptDrag=event=>{event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect='copy';dropzone.classList.add('dragging');if(!referenceDrag&&(dropzone.contains?.(event.target)||imageRow.contains?.(event.target)||dragLooksLikeFiles(event)))return armDropOverlay(event);};
+  const acceptDrag=event=>{event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect='copy';
+    // Only the image strip (thumbnails + add tile) opens the drop window; dragging over the rest of the panel does nothing.
+    const inImageArea=!!(dropzone.contains?.(event.target)||imageRow.contains?.(event.target));
+    if(!inImageArea){dropzone.classList.remove('dragging');return;}
+    dropzone.classList.add('dragging');if(!referenceDrag&&dragLooksLikeFiles(event))return armDropOverlay(event);};
   const handleImageDrop=event=>{
     const snap=snapshotDrop(event&&event.dataTransfer);
     event.preventDefault();event.stopPropagation?.();dropzone.classList.remove('dragging');
