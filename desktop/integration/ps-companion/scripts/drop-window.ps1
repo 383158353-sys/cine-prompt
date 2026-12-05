@@ -46,7 +46,7 @@ function Submit-References($refs){
 }
 function Reference-FromFile([string]$file){
     $info=[System.IO.FileInfo]::new($file)
-    if($info.Length -gt 10MB){throw '每张图片不超过 10MB。'}
+    if($info.Length -gt 100MB){throw '每张图片不超过 100MB。'}
     $mime=switch($info.Extension.ToLowerInvariant()){'.jpg'{'image/jpeg'} '.jpeg'{'image/jpeg'} '.webp'{'image/webp'} default{'image/png'}}
     return @{name=$info.Name;data=('data:'+$mime+';base64,'+[Convert]::ToBase64String([System.IO.File]::ReadAllBytes($info.FullName)))}
 }
@@ -67,7 +67,7 @@ $onPaste={
     if([System.Windows.Forms.Clipboard]::ContainsImage()){
       $image=[System.Windows.Forms.Clipboard]::GetImage()
       $stream=[System.IO.MemoryStream]::new()
-      try{$image.Save($stream,[System.Drawing.Imaging.ImageFormat]::Png);if($stream.Length -gt 10MB){throw '截图超过 10MB。'};$refs+=@{name='粘贴图片.png';data=('data:image/png;base64,'+[Convert]::ToBase64String($stream.ToArray()))}}
+      try{$image.Save($stream,[System.Drawing.Imaging.ImageFormat]::Png);if($stream.Length -gt 100MB){throw '每张图片不超过 100MB。'};$refs+=@{name='粘贴图片.png';data=('data:image/png;base64,'+[Convert]::ToBase64String($stream.ToArray()))}}
       finally{$image.Dispose();$stream.Dispose()}
     }elseif([System.Windows.Forms.Clipboard]::ContainsFileDropList()){
       $files=@([System.Windows.Forms.Clipboard]::GetFileDropList() | Where-Object { [System.IO.Path]::GetExtension($_).ToLowerInvariant() -in '.png','.jpg','.jpeg','.webp' -and [System.IO.File]::Exists($_) }) | Select-Object -First 5

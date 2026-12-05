@@ -16,7 +16,7 @@ async function readFinderImage(nativeImage) {
   }
   for (const filename of files) {
     const info = await stat(filename).catch(() => null);
-    if (!info?.isFile() || info.size < 1 || info.size > 40 * 1024 * 1024) continue;
+    if (!info?.isFile() || info.size < 1 || info.size > 100 * 1024 * 1024) continue;
     const image = nativeImage.createFromPath(filename);
     if (!image.isEmpty()) return { image: image.toDataURL() };
   }
@@ -34,7 +34,7 @@ async function readClipboard(clipboard, nativeImage) {
       if (type) {
         const blob = await item.getType(type);
         const bytes = Buffer.from(await blob.arrayBuffer());
-        if (!bytes.length || bytes.length > 40 * 1024 * 1024) throw new Error('剪贴板图片为空或超过 40MB。');
+        if (!bytes.length || bytes.length > 100 * 1024 * 1024) throw new Error(bytes.length ? '每张图片不超过 100MB。' : '剪贴板图片为空。');
         const image = nativeImage.createFromBuffer(bytes);
         if (image.isEmpty()) throw new Error('无法读取这张剪贴板图片，请重新截图。');
         return { image: image.toDataURL() };

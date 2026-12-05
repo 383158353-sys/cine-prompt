@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {PassThrough} from 'node:stream';
+import {EventEmitter,once} from 'node:events';
+const require=createRequire(import.meta.url);
+const {createVoiceServer}=require('../desktop/integration/ps-companion/scripts/voice-server.cjs');
+test('drop upload accepts images up to 100MB and reports format and size separately',async t=>{
+  const server=createVoiceServer({spawnWorker(){const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.stdin=new PassThrough();child.kill=()=>child.emit('exit');process.nextTick(()=>child.stdout.write('{"type":"ready"}\n'));return child;},dropWindowLauncher(){return new EventEmitter();}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const base=`http://127.0.0.1:${server.address().port}`;
+  const call=async(route,body)=>{const response=await fetch(base+route,{method:body?'POST':'GET',headers:{'X-PS-Local-Voice':'1',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:response.status,data:await response.json()};};
+  const {data:{id}}=await call('/drop/pin',{jobId:'task-A'});
+  const upload=data=>call('/drop/upload?id='+id,{references:[{name:'a.png',data}]});
+  const twentyMB='data:image/png;base64,'+'A'.repeat(Math.ceil(20*1024*1024/3)*4);
+  assert.equal((await upload(twentyMB)).status,200);
+  const gif=await upload('data:image/gif;base64,AAAA');
+  assert.equal(gif.status,400);assert.equal(gif.data.message,'只支持 PNG、JPG、WebP 图片。');
+  const tooBig=await upload('data:image/png;base64,'+'A'.repeat(Math.ceil(101*1024*1024/3)*4));
+  assert.equal(tooBig.status,400);assert.equal(tooBig.data.message,'每张图片不超过 100MB。');
+});

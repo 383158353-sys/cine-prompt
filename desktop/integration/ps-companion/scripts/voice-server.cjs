@@ -9,6 +9,13 @@ const PORT = 17402;
 // Adobe's UXP WebView posts messages with the plugin ID as its origin. Keep
 // the local clipboard API restricted to this plugin origin (plus native calls
 // without an Origin header) rather than reflecting arbitrary website origins.
+// One limit for every way an image is dropped, picked or pasted (100MB per image).
+// Base64 grows bytes by 4/3, plus the data: prefix.
+const MAX_DROP_FILE_BYTES = 100 * 1024 * 1024;
+const DROP_SIZE_MESSAGE = '每张图片不超过 100MB。';
+const DROP_FORMAT_MESSAGE = '只支持 PNG、JPG、WebP 图片。';
+const MAX_DROP_DATA_URL_CHARS = Math.ceil(MAX_DROP_FILE_BYTES / 3) * 4 + 64;
+const MAX_DROP_UPLOAD_CHARS = 5 * MAX_DROP_DATA_URL_CHARS + 64 * 1024;
 const UXP_ORIGINS = new Set(['com.local.lk888.psedit','plugin://com.local.lk888.psedit','uxp://com.local.lk888.psedit']);
 function worker(probe = false) {
   return spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'voice-worker.ps1'), ...(probe ? ['-Probe'] : [])], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -60,7 +67,7 @@ function imageDataUrl(filePath, bytes) {
 }
 async function readDroppedFile(filePath) {
   const stat = await fsPromises.stat(filePath);
-  if (!stat.isFile() || stat.size < 1 || stat.size > 40 * 1024 * 1024) throw new Error('每张图片不超过 40MB。');
+  if (!stat.isFile() || stat.size < 1 || stat.size > MAX_DROP_FILE_BYTES) throw new Error(DROP_SIZE_MESSAGE);
   return fsPromises.readFile(filePath);
 }
 function openAnnotationWindow(id) {
@@ -184,7 +191,7 @@ function createVoiceServer({ spawnWorker = worker, clipboardReader = readClipboa
       return;
     }
     if(url.pathname==='/pick-images' && request.method==='GET' && imagePicker){
-      Promise.resolve().then(imagePicker).then(async paths=>{const references=[];for(const file of paths.slice(0,5)){const native=droppedImagePath(file);if(!native)throw Error('只支持 PNG、JPG 或 WebP 图片。');const bytes=await pathReader(native);references.push({name:path.basename(native),data:imageDataUrl(native,bytes)});}reply(200,{references,images:references});}).catch(error=>reply(400,{message:error.message}));return;
+      Promise.resolve().then(imagePicker).then(async paths=>{const references=[];for(const file of paths.slice(0,5)){const native=droppedImagePath(file);if(!native)throw Error(DROP_FORMAT_MESSAGE);const bytes=await pathReader(native);references.push({name:path.basename(native),data:imageDataUrl(native,bytes)});}reply(200,{references,images:references});}).catch(error=>reply(400,{message:error.message}));return;
     }
     if (url.pathname === '/clipboard' && request.method === 'GET') {
       clipboardReader().then(data=>reply(200,data)).catch(error=>reply(500,{message:error.message}));
@@ -203,7 +210,7 @@ function createVoiceServer({ spawnWorker = worker, clipboardReader = readClipboa
             if(!native)throw new Error('只接受本机 PNG、JPG 或 WebP 路径。');
             let bytes;
             try{bytes=await pathReader(native);}catch(_){throw new Error('拖入的图片无法读取。');}
-            if(!bytes||bytes.length<1||bytes.length>40*1024*1024)throw new Error('每张图片不超过 40MB。');
+            if(!bytes||bytes.length<1||bytes.length>MAX_DROP_FILE_BYTES)throw new Error(DROP_SIZE_MESSAGE);
             references.push({name:path.win32.basename(native).slice(0,150),data:imageDataUrl(native,bytes)});
           }
           reply(200,{references});
@@ -294,8 +301,8 @@ function createVoiceServer({ spawnWorker = worker, clipboardReader = readClipboa
     if(url.pathname==='/drop/upload'&&request.method==='POST'){
       const session=dropSessions.get(url.searchParams.get('id'));
       if(!session||(!session.pinned&&Date.now()-session.createdAt>180000))return reply(404,{message:'拖入窗口已过期，请重新打开。'});
-      let body='';request.setEncoding('utf8');request.on('data',chunk=>{body+=chunk;if(body.length>72*1024*1024)request.destroy();});
-      request.on('end',()=>{try{const value=JSON.parse(body),refs=value.references;if(!Array.isArray(refs)||refs.length<1||refs.length>5)throw Error('图片数量无效。');for(const ref of refs){if(typeof ref.name!=='string'||typeof ref.data!=='string'||ref.data.length>14*1024*1024||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(ref.data))throw Error('图片格式或大小无效。');}if(session.closed)throw Error('接图框已关闭。');if(session.references.length+refs.length>30)throw Error('待接收图片过多，请回到 PS 接收后再拖入。');const deliveryId=randomUUID();session.references.push(...refs.map(ref=>({name:ref.name.slice(0,150),data:ref.data,...(session.pinned?{deliveryId}:{})}))); if(overlayState.id===url.searchParams.get('id'))idleOverlay();reply(200,{state:'received',count:refs.length});}catch(error){reply(400,{message:error.message||'图片无效。'});}});return;
+      let body='';request.setEncoding('utf8');request.on('data',chunk=>{body+=chunk;if(body.length>MAX_DROP_UPLOAD_CHARS)request.destroy();});
+      request.on('end',()=>{try{const value=JSON.parse(body),refs=value.references;if(!Array.isArray(refs)||refs.length<1||refs.length>5)throw Error('图片数量无效。');for(const ref of refs){if(typeof ref.name!=='string'||typeof ref.data!=='string'||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(ref.data))throw Error(DROP_FORMAT_MESSAGE);if(ref.data.length>MAX_DROP_DATA_URL_CHARS)throw Error(DROP_SIZE_MESSAGE);}if(session.closed)throw Error('接图框已关闭。');if(session.references.length+refs.length>30)throw Error('待接收图片过多，请回到 PS 接收后再拖入。');const deliveryId=randomUUID();session.references.push(...refs.map(ref=>({name:ref.name.slice(0,150),data:ref.data,...(session.pinned?{deliveryId}:{})}))); if(overlayState.id===url.searchParams.get('id'))idleOverlay();reply(200,{state:'received',count:refs.length});}catch(error){reply(400,{message:error.message||'图片无效。'});}});return;
     }
     if(url.pathname==='/drop/poll'&&request.method==='GET'){
       const session=dropSessions.get(url.searchParams.get('id'));
