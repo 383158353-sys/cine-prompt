@@ -6,11 +6,11 @@ const fs = require('node:fs');
 const PORT = 5173;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 let serverProcess;
-let photoshopHelperProcess;
 let mainWindow;
 let tray;
 let eventCursor = 0;
 let stopping = false;
+let macHelper;
 
 function appRoot() {
   return app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..');
@@ -19,6 +19,7 @@ function appRoot() {
 function prepareLocalData() {
   const userData=app.getPath('userData');
   fs.mkdirSync(userData,{recursive:true});
+  if(process.platform==='darwin')return;
   const legacyRoot=path.join(process.env.LOCALAPPDATA || '', 'CinePrompt','app');
   const legacyInstall=path.dirname(legacyRoot);
   const settings=path.join(userData,'.env.local');
@@ -34,9 +35,6 @@ function prepareLocalData() {
   const legacyStartup=path.join(process.env.APPDATA || '', 'Microsoft','Windows','Start Menu','Programs','Startup','CinePrompt Connector.cmd');
   if(fs.existsSync(legacyStartup))fs.unlinkSync(legacyStartup);
   if(app.isPackaged){
-    const source=path.join(process.resourcesPath,'ps-plugin');
-    const target=path.join(process.env.APPDATA || '', 'Adobe','UXP','Plugins','External','com.local.lk888.psedit');
-    if(fs.existsSync(source)){fs.mkdirSync(target,{recursive:true});fs.cpSync(source,target,{recursive:true,force:true});}
     app.setLoginItemSettings({openAtLogin:true,path:process.execPath,args:['--hidden']});
   }
 }
@@ -45,18 +43,15 @@ function startServer() {
   const root=appRoot();
   serverProcess=spawn(process.execPath,[path.join(root,'server','index.mjs')],{
     cwd:app.getPath('userData'),
-    env:{...process.env,ELECTRON_RUN_AS_NODE:'1',CINE_APP_ROOT:root,CINE_SETTINGS_FILE:path.join(app.getPath('userData'),'.env.local'),LOCAL_DATA_DIR:path.join(app.getPath('userData'),'local-data'),PORT:String(PORT)},
+    env:{...process.env,ELECTRON_RUN_AS_NODE:'1',CINE_APP_ROOT:root,CINE_SETTINGS_FILE:path.join(app.getPath('userData'),'.env.local'),LOCAL_DATA_DIR:path.join(app.getPath('userData'),'local-data'),PORT:String(PORT),LOCAL_SERVICE_PORT:'17403'},
     windowsHide:true,
     stdio:'ignore'
   });
 }
 
-function startPhotoshopHelper() {
+async function startPhotoshopHelper() {
   if(!app.isPackaged)return;
-  const helper=path.join(process.resourcesPath,'ps-companion','scripts','voice-server.cjs');
-  if(!fs.existsSync(helper))return;
-  photoshopHelperProcess=spawn(process.execPath,[helper],{cwd:path.dirname(helper),env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},windowsHide:true,stdio:'ignore'});
-  photoshopHelperProcess.on('error',()=>{photoshopHelperProcess=null;});
+  macHelper=await require('./local-service.cjs').startLocalService({port:17403});
 }
 
 async function waitForServer() {
@@ -108,10 +103,14 @@ ipcMain.handle('cine:hide',()=>mainWindow.hide());
 app.whenReady().then(async()=>{
   if(!app.requestSingleInstanceLock())return app.quit();
   prepareLocalData();
-  startServer();startPhotoshopHelper();createWindow();createTray();
-  try{await waitForServer();if(!process.argv.includes('--hidden'))showWindow('/');pollBridge();}catch(error){mainWindow.loadURL(`data:text/plain;charset=utf-8,${encodeURIComponent(error.message)}`);mainWindow.show();}
+  createWindow();createTray();
+  try{await startPhotoshopHelper();startServer();await waitForServer();if(!process.argv.includes('--hidden'))showWindow('/');pollBridge();}catch(error){mainWindow.loadURL(`data:text/plain;charset=utf-8,${encodeURIComponent(error.code==='EADDRINUSE'?'旧版影词占用了连接端口，请退出旧版本后重新打开影词魔方。':error.message)}`);mainWindow.show();}
 });
+app.setAsDefaultProtocolClient('cineprompt');
+app.on('open-url',event=>{event.preventDefault();if(mainWindow)showWindow('/');});
 app.on('second-instance',()=>showWindow('/'));
 app.on('window-all-closed',()=>{});
-app.on('before-quit',()=>{stopping=true;serverProcess?.kill();photoshopHelperProcess?.kill();});
+app.on('activate',()=>showWindow('/'));
+process.on('SIGTERM',()=>app.quit());
+app.on('before-quit',()=>{macHelper?.close();stopping=true;serverProcess?.kill();});
 

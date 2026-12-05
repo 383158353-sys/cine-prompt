@@ -16,7 +16,9 @@ for (const name of ['enhancePrompt','analyzeStyleImage','analyzeColorPalette','g
   const code = (await transform(source, {loader:'ts',format:'esm',target:'node22'})).code;
   // Runtime adapters live beside this entrypoint so their relative imports resolve here.
   const output = new URL(`./.${name}.mjs`, import.meta.url);
-  await fs.writeFile(output, code);
+  // Packaged applications may be read-only (for example when opened from a DMG).
+  const compiled = await fs.readFile(output, 'utf8').catch(() => null);
+  if (compiled !== code) await fs.writeFile(output, code);
   functions[name] = (await import(output.href)).default;
 }
 const dev = process.argv.includes('--dev');
@@ -54,7 +56,7 @@ const server = http.createServer(async(req,res) => {
     if(url.pathname.startsWith('/api/local/voice/') && ['GET','POST'].includes(req.method)) {
       const action=url.pathname.slice('/api/local/voice/'.length);
       if(!['health','start','status','stop'].includes(action)) return json(res,{error:'语音接口不存在'},404);
-      const target=new URL(`http://127.0.0.1:17402/${action}`);
+      const target=new URL(`http://127.0.0.1:${Number(config.LOCAL_SERVICE_PORT)||17403}/${action}`);
       if(action==='status'||action==='stop') {
         for(const key of ['id','cursor'])if(url.searchParams.has(key))target.searchParams.set(key,url.searchParams.get(key));
       }

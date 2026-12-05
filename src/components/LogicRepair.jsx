@@ -68,6 +68,7 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
   const [localContext, setLocalContext] = useState(initialContext?.context || '');
   const [localModel, setLocalModel] = useState(initialContext?.model || 'automatic');
   const chatModelItems = useChatModelItems();
+  const [hdUpscale, setHdUpscale] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [annotateIdx, setAnnotateIdx] = useState(null);
@@ -125,6 +126,7 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
       file_urls = [...file_urls, ...existingUrls];
       const res = await base44.functions.invoke('enhancePrompt', {
         mode: 'repair',
+        hd_upscale: hdUpscale,
         raw_input: context,
         file_urls,
         model,
@@ -138,6 +140,7 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
       });
       const data = res?.data ?? res;
       if (!data || data.error) throw new Error(data?.error || '修复失败');
+      if (hdUpscale && data.hd_upscale !== true) throw new Error('当前服务未加载高清放大模式，请重启影词魔方后重试。');
       try {
         await base44.entities.Prompt.create({
           title: data.title || '逻辑修复',
@@ -163,9 +166,9 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
       }
       try {
         await navigator.clipboard.writeText(data.repair_prompt_zh || '');
-        toast({ title: '已自动复制中文修复提示词' });
+        toast({ title: hdUpscale ? '已自动复制中文高清放大提示词' : '已自动复制中文修复提示词' });
       } catch {
-        toast({ title: '修复提示词已生成，可手动复制' });
+        toast({ title: hdUpscale ? '高清放大提示词已生成，可手动复制' : '修复提示词已生成，可手动复制' });
       }
     } catch (e) {
       console.error('逻辑修复失败', e);
@@ -229,13 +232,25 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
         className="min-h-[48px] resize-y bg-muted/30 border-border/60 focus-visible:ring-1 text-sm"
       />
 
+      <div className="flex">
+        <button
+          type="button"
+          aria-pressed={hdUpscale}
+          disabled={loading}
+          onClick={() => setHdUpscale((selected) => !selected)}
+          className={`rounded-full px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${hdUpscale ? 'bg-foreground text-background' : 'bg-muted text-foreground hover:bg-muted/70'}`}
+        >
+          高清放大
+        </button>
+      </div>
+
       <IconPicker label="大模型" items={chatModelItems} value={model} onChange={setModel} />
 
       <Button onClick={handleRepair} disabled={loading || images.length === 0} className="w-full bg-foreground text-background hover:bg-foreground/90 h-10">
         {loading ? (
           <><Loader2 className="w-4 h-4 mr-2 animate-spin" />生成中…</>
         ) : (
-          <><Wand2 className="w-4 h-4 mr-2" />生成修复提示词</>
+          <><Wand2 className="w-4 h-4 mr-2" />{hdUpscale ? '生成高清放大提示词' : '生成修复提示词'}</>
         )}
       </Button>
 
@@ -255,7 +270,7 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
               <div className="rounded-lg border border-border/60 overflow-hidden">
                 <button onClick={() => setAnalysisOpen(!analysisOpen)} className="w-full flex items-center gap-1.5 px-3 py-2 bg-muted/30 text-xs font-medium hover:bg-muted/50 transition-colors">
                   {analysisOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                  修复分析
+                  {result.hd_upscale ? '原图细节分析' : '修复分析'}
                 </button>
                 {analysisOpen && (
                   <div className="px-3 py-2.5 text-[13px] leading-relaxed">
@@ -277,8 +292,8 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
               </div>
             )}
 
-            <PromptBlock title="中文修复提示词" text={result.repair_prompt_zh} accent="border-amber-400/40" />
-            <PromptBlock title="English Repair Prompt" text={result.repair_prompt_en} accent="border-sky-400/40" />
+            <PromptBlock title={result.hd_upscale ? '中文高清放大提示词' : '中文修复提示词'} text={result.repair_prompt_zh} accent="border-amber-400/40" />
+            <PromptBlock title={result.hd_upscale ? 'English Upscale Prompt' : 'English Repair Prompt'} text={result.repair_prompt_en} accent="border-sky-400/40" />
             <PromptBlock title="负向约束" text={result.negative_constraints} accent="border-red-400/40" />
             {!result.repair_prompt_zh && !result.repair_prompt_en && (
               <div className="rounded-lg border border-border/60 p-3 text-[13px] leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">
