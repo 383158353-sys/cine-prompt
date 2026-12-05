@@ -144,3 +144,10 @@ body::-webkit-scrollbar{display:none;}
 /* Clear-references now sits in the top toolbar. */
 #clear-reference{width:32px;min-width:32px;height:32px;margin:0 0 0 6px;font-size:16px;}
 #voice-prompt{display:none;}
+
+/* The narrow add tile holds two stacked icon buttons: add (top) and paste (bottom). */
+.images-row .dropzone{display:flex;flex-direction:column;}
+.images-row .dropzone #add-reference,.images-row .dropzone #paste-reference{display:flex;flex:1 1 0;align-items:center;justify-content:center;width:100%;height:auto;min-height:0;margin:0;padding:0;color:#eee;background:transparent;border:0;cursor:pointer;}
+.images-row .dropzone #add-reference{font-size:22px;border-bottom:1px dashed #666;}
+.images-row .dropzone #paste-reference{font-size:15px;}
+.images-row .dropzone #add-reference:hover,.images-row .dropzone #paste-reference:hover{background:#4a4a4a;}
