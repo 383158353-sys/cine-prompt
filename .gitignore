@@ -39,3 +39,6 @@ base44/.app.jsonc
 !.env.example
 local-data/
 server/.*.mjs
+
+# 更新包和安装包发在 GitHub Releases，不入库
+release-updates/

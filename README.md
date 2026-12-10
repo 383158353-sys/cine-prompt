@@ -1,5 +1,9 @@
 # 影词模方本地版
 
+> - **用途**：影词魔方：本地优先的 AI 影视提示词与分镜工具（网页、桌面、PS 联动）。
+> - **分层**：软件（全部仓库分工见 personal-hub 的项目总览）
+> - **关联**：安装包发在 [Releases](https://github.com/383158353-sys/cine-prompt/releases)；美术提示词的可读版在 film-art-design/skills；与 ps-local-edit 可分别使用、按需联动。
+> - **更新方式**：在分支上改，PR 合并到 main；协作规则见 [AGENTS.md](AGENTS.md)。
 
 > **另一台 Windows 电脑**：请看 [INSTALL-其他电脑.md](INSTALL-其他电脑.md)；桌面安装包在 [Releases](https://github.com/383158353-sys/cine-prompt/releases)。
 
