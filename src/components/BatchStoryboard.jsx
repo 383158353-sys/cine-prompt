@@ -6,6 +6,8 @@ import { Loader2, Upload, Download, Table, X } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { Switch } from '@/components/ui/switch';
 import { parseXlsx } from '@/lib/parseXlsx';
+import { useChatModelItems } from '@/components/ChatModelManager';
+import IconPicker from '@/components/IconPicker';
 
 
 function parseCSV(text) {
@@ -56,6 +58,8 @@ export default function BatchStoryboard({ sharedStyles = [], projectStyle }) {
   const [isDragging, setIsDragging] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [optimizeDialogue, setOptimizeDialogue] = useState(false);
+  const [model, setModel] = useState('automatic');
+  const chatModelItems = useChatModelItems();
   const fileInput = useRef(null);
   const dragCounter = useRef(0);
 
@@ -177,8 +181,7 @@ export default function BatchStoryboard({ sharedStyles = [], projectStyle }) {
         const res = await base44.functions.invoke('enhancePrompt', {
           mode: 'video_director',
           raw_input: prompt,
-          target_model: 'auto',
-          target_type: 'video',
+          model,
           dialogue_optimize: optimizeDialogue,
           styles: sharedStyles.map((style) => ({ name: style.name, category: style.category, style_prompt: style.style_prompt })),
           project_style: projectStylePayload(projectStyle)
@@ -279,6 +282,7 @@ export default function BatchStoryboard({ sharedStyles = [], projectStyle }) {
             </select>
           </div>
 
+          <IconPicker label="大模型" items={chatModelItems} value={model} onChange={setModel} />
           <label className="flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer select-none">
             <Switch checked={optimizeDialogue} onCheckedChange={setOptimizeDialogue} className="scale-75 origin-left" />
             <span>优化台词{optimizeDialogue ? '（优化为更自然表达）' : '（保留原始台词）'}</span>
