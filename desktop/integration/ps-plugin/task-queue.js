@@ -1,6 +1,6 @@
 const {imageSources,unwrap,providerError}=require('./api');
 class TaskQueue{
- constructor({jobs=[],persist,client,onChange}){this.jobs=jobs;this.persist=persist;this.client=client;this.onChange=onChange;this.querying=new Set();}
+ constructor({jobs=[],persist,client,onChange}){this.jobs=jobs;this.persist=persist;this.client=client;this.onChange=onChange;this.querying=new Set();for(const job of jobs){if(job.state==='submitting'){job.state='uncertain';job.pendingSubmissions=0;job.error='上次提交被中断，结果待确认。请先到平台确认原任务，勿重复生成。';}}}
  save(){this.persist(this.jobs);this.onChange();}
  async submit(record,images,params){
   const index=this.jobs.findIndex(j=>j.id===record.id);if(index>=0)this.jobs[index]=record;else this.jobs.unshift(record);
@@ -13,13 +13,13 @@ class TaskQueue{
   // for the preceding model task to be accepted or completed.
   const failures=[];
   await Promise.all(Array.from({length:record.count},async(_,index)=>{
-   try{const id=await api.submit(record.model,record.instruction,images,params);record.tasks.push({id,state:'running',results:[],outputIndex:index});}
+   try{const accepted=await api.submit(record.model,record.instruction,images,params);if(accepted&&typeof accepted==='object'&&Array.isArray(accepted.images)&&accepted.images.length){record.tasks.push({id:'sync-'+record.id+'-'+index,state:'ready',results:accepted.images.map(source=>({source,imported:false})),outputIndex:index});}else{record.tasks.push({id:accepted,state:'running',results:[],outputIndex:index});}}
    catch(e){failures.push(e);record.error=e.message;}
    finally{record.pendingSubmissions--;record.phase='已接单 '+record.tasks.length+'/'+record.count+'，待响应 '+record.pendingSubmissions;this.save();}
   }));
   record.tasks.sort((a,b)=>a.outputIndex-b.outputIndex);
   record.timings.acceptedAt=Date.now();
-  if(failures.length){record.error=[...new Set(failures.map(e=>e&&e.message).filter(Boolean))].join('；')||'生成提交失败。';record.state=record.tasks.some(t=>t.state==='running')?'running':'failed';record.phase=record.state==='running'?'部分已接单，其余提交失败':'提交失败';}
+  if(failures.length){record.error=[...new Set(failures.map(e=>e&&e.message).filter(Boolean))].join('；')||'生成提交失败。';record.state=failures.some(e=>!e.terminal)?'uncertain':record.tasks.some(t=>t.state==='running')?'running':record.tasks.length&&record.tasks.every(t=>t.state==='ready')?'ready':'failed';record.phase=record.state==='uncertain'?'提交结果待确认，请勿重复生成':record.state==='running'?'部分已接单，其余提交失败':'提交失败';}
   else{record.phase='平台生成中';record.state=record.tasks.every(t=>t.state==='ready')?'ready':record.tasks.some(t=>t.state==='running')?'running':'failed';}
   this.save();
  }

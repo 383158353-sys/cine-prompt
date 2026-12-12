@@ -147,7 +147,7 @@ function matchesTaskDocument(doc, region){
 }
 function saveJob() { if (job) localStorage.setItem('lk888-job', JSON.stringify(job)); else localStorage.removeItem('lk888-job'); }
 function refresh() {
-  $('generate').disabled = busy || optimizing || activeSubmissions.has(selectedJobId);
+  $('generate').disabled = busy || optimizing || activeSubmissions.has(selectedJobId) || queue?.jobs.find(j=>j.id===selectedJobId)?.state==='uncertain';
   $('generate').textContent = busy ? '正在准备…' : activeSubmissions.has(selectedJobId) ? ('已接单 '+(queue?.jobs.find(j=>j.id===selectedJobId)?.tasks?.length||0)+'/'+(queue?.jobs.find(j=>j.id===selectedJobId)?.count||1)+'…') : '生成';
   $('quality').disabled = busy; $('count').disabled = busy; $('output-size').disabled = busy;
   show('pause-wait',false);
@@ -395,6 +395,7 @@ function selectionMatchesOpenDocument(doc){
  return true;
 }
 async function generate(){voice.cancel();
+ if(queue.jobs.find(j=>j.id===selectedJobId)?.state==='uncertain')throw new Error('原提交结果待确认，请先到平台核对；确认后可新建改图。');
  const prompt=$('prompt').value.trim(),hasSelection=!!(capture&&sourceImage);
  if(!prompt&&!references.length)throw new Error('请添加图片或填写提示词。');
  if(hasSelection&&!selectionMatchesOpenDocument(app.activeDocument))throw new Error('请读取当前文档选区。');
@@ -412,7 +413,7 @@ async function generate(){voice.cancel();
  queue.submit(record,[...(hasSelection?[sourceImage]:[]),...references.map(r=>r.data)],params).then(()=>{
   activeSubmissions.delete(id);refresh();
   if(selectedJobId!==id)return;
-  if(record.state==='failed'||record.state==='uncertain'){status(record.error||'生成失败，未返回图片。',true);return;}
+  if(record.state==='failed'||record.state==='uncertain'){status(record.state==='uncertain'?'提交结果待确认，请查看下方详情。':'生成提交失败，请查看下方详情。',true);return;}
   status(record.prepareNote?'已提交。'+record.prepareNote:'已提交。生成在后台继续，可新建另一处改图。');
   queue.tick();
  }).catch(error=>{
