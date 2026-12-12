@@ -68,9 +68,9 @@ export default function FloatingEnhancer({ onSaved }) {
       <button
         onClick={() => setOpen(true)}
         className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-2xl shadow-xl ring-1 ring-black/10 hover:scale-105 active:scale-95 transition-transform flex items-center justify-center overflow-hidden"
-        title="打开影词模方"
+        title="打开影词魔方"
       >
-        <Image src={BRAND_ICON} alt="影词模方" className="w-14 h-14" />
+        <Image src={BRAND_ICON} alt="影词魔方" className="w-14 h-14" />
       </button>
     );
   }
@@ -111,7 +111,7 @@ export default function FloatingEnhancer({ onSaved }) {
       >
         <div className="flex items-center gap-1.5">
           <Image src={BRAND_ICON} alt="" className="w-5 h-5 rounded-md" />
-          <span className="text-xs font-medium tracking-tight">影词模方</span>
+          <span className="text-xs font-medium tracking-tight">影词魔方</span>
         </div>
         <div className="flex items-center gap-1">
           <button onClick={() => setMaximized(true)} className="p-1 rounded hover:bg-white/15 text-[10px]">
