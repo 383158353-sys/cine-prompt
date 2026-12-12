@@ -89,3 +89,19 @@ test('network ambiguity is not retried and keeps accepted outputs in a partial b
   assert.equal(job.tasks[0].state,'ready');
   assert.deepEqual(json(job.tasks[0].results),[{source:'https://cdn.example/result.png',imported:false}]);
 });
+
+test('banana-3 reports provider refusal, never accepts echoed input or retries',async()=>{
+  const src='data:image/png;base64,YWJj';
+  for(const [payload,pattern] of [
+    [{data:{code:413,msg:'图片过大'}},/图片过大/],
+    [{status:'failed',message:'模型不可用',url:'https://example.test/help'},/模型不可用/],
+    [{images:[src]},/核对平台/],
+    [{msg:'服务维护中'},/服务维护中/]
+  ]) {
+    const calls=[];
+    await assert.rejects(client(payload,calls).submit('banana-3','edit',[src]),pattern);
+    assert.equal(calls.length,1);
+  }
+  assert.equal(api.taskIdentifier({data:{id:'123',status:'queued'}}),'123');
+  assert.equal(api.taskIdentifier({response:{'task-id':'abc'}}),'abc');
+});
