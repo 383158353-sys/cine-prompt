@@ -37,10 +37,24 @@ function imageSources(payload) {
     else if(value&&typeof value==='object'){
       const inline=value.inlineData||value.inline_data;
       if(inline&&typeof inline.data==='string'&&/^[A-Za-z0-9+/=]+$/.test(inline.data)&&/^image\/(png|jpeg|webp)$/i.test(inline.mimeType||inline.mime_type||'image/png'))output.push('data:'+(inline.mimeType||inline.mime_type||'image/png')+';base64,'+inline.data);
-      Object.keys(value).forEach(name=>{if(!['inlineData','inline_data','error','message','prompt','input','metadata','input_images','reference_images'].includes(name))visit(value[name],name.toLowerCase(),context&&!['error','message','prompt','input','metadata'].includes(name.toLowerCase()),depth+1);});
+      Object.keys(value).forEach(name=>{if(!['inlineData','inline_data','error','message','prompt','input','metadata','input_images','reference_images','params','request','request_body'].includes(name))visit(value[name],name.toLowerCase(),context&&!['error','message','prompt','input','metadata'].includes(name.toLowerCase()),depth+1);});
     }
   }
   visit(payload);return [...new Set(output)];
+}
+function taskIdentifier(payload) {
+  const seen=new Set();
+  function read(value,depth=0,taskContext=false){
+    if(depth>6||!value||typeof value!=='object'||seen.has(value))return '';
+    seen.add(value);
+    if(Array.isArray(value))return value.length===1?read(value[0],depth+1,taskContext):'';
+    for(const key of ['task_id','taskId','taskID','job_id','jobId',...(taskContext?['id']:[])]){
+      const id=value[key];if((typeof id==='string'&&id.trim())||(typeof id==='number'&&Number.isFinite(id)))return String(id).trim();
+    }
+    for(const key of ['data','result','task','job']){let child=value[key];if(typeof child==='string'){try{child=JSON.parse(child);}catch{continue;}}const id=read(child,depth+1,taskContext||key==='task'||key==='job');if(id)return id;}
+    return '';
+  }
+  return read(payload);
 }
 class MediaClient {
   constructor(key, fetchImpl = fetch) {
@@ -72,10 +86,11 @@ class MediaClient {
       });
       let payload;
       try { payload = await response.json(); } catch (_) { throw new Error('平台返回了无法识别的响应。'); }
-      if (!response.ok || payload?.error || unwrap(payload)?.error) {
-        payload = unwrap(payload)?.error ? unwrap(payload) : payload;
-        const error = payload.error;
+      if (!response.ok || payload?.error || unwrap(payload)?.error || payload?.success === false || unwrap(payload)?.success === false) {
+        payload = unwrap(payload)?.error || unwrap(payload)?.success === false ? unwrap(payload) : payload;
+        const error = payload?.error;
         const failure=new Error(providerError(payload,response.status));
+        if(payload?.success===false || unwrap(payload)?.success===false)failure.terminal=true;
         if (localSubmission && /语音会话已结束|未知语音请求|本机服务没有这个接口/.test(failure.message)) {
           const missed=new Error('本机助手还没有生图接口。');
           missed.localRouteMissing=true;
@@ -92,7 +107,7 @@ class MediaClient {
       const phase = path.startsWith('/v1/media/generate') ? '提交生图任务' : path.startsWith('/v1/media/status') ? '查询原任务' : '检查连接';
       if (/network|fetch|abort|timeout/i.test(error.message || '') || error.name === 'AbortError') {
         const failure=new Error(phase + '时网络连接失败或超时。' + (body ? '请到平台确认是否已接单，勿重复生成。' : '可再次查询，不会重复提交生图任务。'));
-        failure.terminal=!!body;
+        failure.terminal=false;failure.uncertain=!!body;
         throw failure;
       }
       throw error;
@@ -108,9 +123,13 @@ class MediaClient {
       else {const error=new Error('当前平台未返回可唯一确认的 Banana 2.1 模型 ID；尚未提交生图任务。请在设置中刷新平台模型。');error.terminal=true;throw error;}
     }
     const payload = await this.request('/v1/media/generate', { model, prompt, params: { ...params, images } });
-    const taskId = unwrap(payload).task_id || payload.task_id;
-    if (!taskId) throw new Error('未收到任务编号。请先到平台确认任务，避免重复计费。');
-    return String(taskId);
+    const taskId = taskIdentifier(payload);
+    if (taskId) return taskId;
+    const completedImages = imageSources(payload);
+    if (completedImages.length) return {images:completedImages};
+    const failure = new Error('平台未返回可识别的任务编号或图片，提交结果待确认。请先到平台确认任务，勿重复生成。');
+    failure.uncertain = true;
+    throw failure;
   }
   async status(taskId) { return this.request('/v1/media/status?task_id=' + encodeURIComponent(taskId)); }
   async balance() { return this.request('/api/v1/skills/balance'); }
@@ -121,4 +140,4 @@ class MediaClient {
     return items.map(item => typeof item === 'string' ? {id:item,label:item} : {id:item.id || item.name,label:item.name || item.id}).filter(item => typeof item.id === 'string' && item.id.trim());
   }
 }
-module.exports = { MODELS, MediaClient, imageSources, unwrap, providerError };
+module.exports = { MODELS, MediaClient, imageSources, unwrap, providerError, taskIdentifier };
