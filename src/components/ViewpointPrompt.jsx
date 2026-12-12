@@ -13,6 +13,7 @@ import { useImagePaste } from '@/hooks/useImagePaste';
 import ImageAnnotator from '@/components/ImageAnnotator';
 import MultiViewResults from '@/components/MultiViewResults';
 import { compressImages } from '@/lib/compressImage';
+import { resolveOrderedImageUrls } from '@/lib/orderedImageUrls';
 import { urlToFile } from '@/lib/urlToFile';
 
 function extractError(e) {
@@ -117,14 +118,7 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
     setAnnotateIdx(null);
   };
 
-  const uploadImages = async () => {
-    const newFiles = images.filter((image) => image.file).map((image) => image.file);
-    const existingUrls = images.filter((image) => image.url && !image.file).map((image) => image.url);
-    if (!newFiles.length) return existingUrls;
-    const compressed = await compressImages(newFiles);
-    const uploads = await Promise.all(compressed.map((file) => base44.integrations.Core.UploadFile({ file })));
-    return [...uploads.map((upload) => upload.file_url), ...existingUrls];
-  };
+  const uploadImages = () => resolveOrderedImageUrls(images, { compressImages, uploadFile: base44.integrations.Core.UploadFile });
 
   const handleGenerate = async () => {
     if (!desc.trim() && images.length === 0) return;
@@ -250,6 +244,7 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
           {images.map((image, idx) => (
             <div key={`${image.preview}-${idx}`} className="relative rounded-lg overflow-hidden border border-border/60 w-24 h-24">
               <img src={image.preview} alt={`参考图${idx + 1}`} className="w-full h-full object-cover" />
+              <span className="pointer-events-none absolute left-1 top-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">图{idx + 1}</span>
               <button onClick={() => clearImage(idx)} className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80">
                 <X className="w-3 h-3" />
               </button>
