@@ -1,6 +1,6 @@
 // A Photoshop-owned native component. It never starts CinePrompt or port 5173.
 const {app,dialog}=require('electron');
-const fs=require('node:fs');
+const syncPlugin=require('./sync-plugin.cjs');
 const path=require('node:path');
 let service;
 app.setName('局部改图');
@@ -11,9 +11,8 @@ app.whenReady().then(async()=>{
   app.dock?.hide();
   app.setAsDefaultProtocolClient('pslocaledit');
   const target=path.join(app.getPath('appData'),'Adobe','UXP','Plugins','External','com.local.lk888.psedit');
-  fs.mkdirSync(target,{recursive:true});
-  fs.cpSync(path.join(process.resourcesPath,'ps-plugin'),target,{recursive:true,force:true});
   try{
+    syncPlugin(path.join(process.resourcesPath,'ps-plugin'),target);
     await require('./legacy-service.cjs').stopLegacyService(app.getPath('userData'));
     service=await require('./local-service.cjs').startLocalService({port:17402});
   }catch(error){
