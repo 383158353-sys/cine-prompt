@@ -3,7 +3,7 @@ export default `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <title>影词模方 扩展设置</title>
+  <title>影词魔方 扩展设置</title>
   <style>
     body { font-family: -apple-system, "Segoe UI", "PingFang SC", sans-serif; max-width: 560px; margin: 40px auto; padding: 0 20px; color: #222; }
     h1 { font-size: 18px; }
@@ -15,7 +15,7 @@ export default `<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <h1>✦ 影词模方 浮窗设置</h1>
+  <h1>✦ 影词魔方 浮窗设置</h1>
   <p style="font-size:13px;color:#666">小窗会调用你部署的 enhancePrompt 后端接口。请填写以下地址。</p>
 
   <label>enhancePrompt 接口地址</label>

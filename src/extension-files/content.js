@@ -109,7 +109,7 @@ function buildPanel() {
   wrap.className = 'pc-wrap';
   wrap.innerHTML = `
     <div class="pc-head">
-      <span class="pc-title">✦ 影词模方 增强小窗</span>
+      <span class="pc-title">✦ 影词魔方 增强小窗</span>
       <div class="pc-actions">
         <button class="pc-btn" id="pc-open" title="打开完整应用">⤢</button>
         <button class="pc-btn" id="pc-close" title="关闭">×</button>

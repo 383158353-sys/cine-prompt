@@ -8,12 +8,12 @@ export default function BrandLogo({ size = 36, showSubtitle = true, subtitle = '
     <div className={`flex items-center gap-2.5 ${className}`}>
       <Image
         src={BRAND_ICON}
-        alt="影词模方"
+        alt="影词魔方"
         className="shrink-0 rounded-[10px] ring-1 ring-black/5"
         style={{ width: size, height: size }}
       />
       <div className="leading-none">
-        <span className={`${titleClass} tracking-tight`}>影词模方</span>
+        <span className={`${titleClass} tracking-tight`}>影词魔方</span>
         {showSubtitle && <p className="text-[10px] text-muted-foreground mt-1">{subtitle}</p>}
       </div>
     </div>
