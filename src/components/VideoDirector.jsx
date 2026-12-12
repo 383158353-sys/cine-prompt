@@ -4,7 +4,6 @@ import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Loader2, Clapperboard, ImagePlus, X, PenLine } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
-import { VIDEO_TARGETS } from '@/lib/directions';
 import { useChatModelItems } from '@/components/ChatModelManager';
 import IconPicker from '@/components/IconPicker';
 import VoiceTextarea from '@/components/VoiceTextarea';
@@ -25,7 +24,6 @@ function extractError(e) {
 
 export default function VideoDirector({ onSaved, initialContext, sharedStyles = [], projectStyle, active = true, onTaskStatus }) {
   const [rawInput, setRawInput] = useState(initialContext?.raw_input || '');
-  const [targetModel, setTargetModel] = useState(initialContext?.targetModel || 'auto');
   const [model, setModel] = useState(initialContext?.model || 'automatic');
   const chatModelItems = useChatModelItems();
   const [images, setImages] = useState(() => initialContext?.file_urls?.map((url) => ({ file: null, preview: url, url })) || []);
@@ -79,7 +77,6 @@ export default function VideoDirector({ onSaved, initialContext, sharedStyles = 
       const res = await base44.functions.invoke('enhancePrompt', {
         mode: 'video_director',
         raw_input: rawInput,
-        target_model: targetModel,
         model,
         file_urls: fileUrls,
         dialogue_optimize: optimizeDialogue,
@@ -99,7 +96,7 @@ export default function VideoDirector({ onSaved, initialContext, sharedStyles = 
           direction: 'video_director',
           rating: 3,
           tags: data.tags || [],
-          context: { mode: 'video', videoMode: 'single', raw_input: rawInput, model, targetModel, optimizeDialogue, file_urls: fileUrls }
+          context: { mode: 'video', videoMode: 'single', raw_input: rawInput, model, optimizeDialogue, file_urls: fileUrls }
         });
         onSaved?.();
       } catch {}
@@ -174,7 +171,6 @@ export default function VideoDirector({ onSaved, initialContext, sharedStyles = 
 
       <div className="flex gap-2">
         <IconPicker label="大模型" items={chatModelItems} value={model} onChange={setModel} />
-        <IconPicker label="目标视频模型" items={VIDEO_TARGETS} value={targetModel} onChange={setTargetModel} />
       </div>
 
       <VoiceTextarea value={rawInput} onChange={setRawInput}

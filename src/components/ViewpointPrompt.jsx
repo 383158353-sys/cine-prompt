@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Loader2, Eye, Copy, Check, ImagePlus, X, Layers, PenLine, Compass } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
-import { TARGETS } from '@/lib/directions';
 import { useChatModelItems } from '@/components/ChatModelManager';
 import IconPicker from '@/components/IconPicker';
 import VoiceTextarea from '@/components/VoiceTextarea';
@@ -63,7 +62,6 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
   const chatModelItems = useChatModelItems();
   const model = sharedModel ?? localModel;
   const setModel = onSharedModelChange ?? setLocalModel;
-  const [targetKey, setTargetKey] = useState(initialContext?.target || 'imagine2');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [multiLoading, setMultiLoading] = useState(false);
@@ -134,11 +132,9 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
     setCopied(null);
     try {
       const fileUrls = await uploadImages();
-      const selectedTarget = TARGETS.find((t) => t.key === targetKey) || TARGETS[0];
       const res = await base44.functions.invoke('enhancePrompt', {
         mode: 'sheet', subject, view_type: viewType, view_custom: viewCustom,
         raw_input: desc, file_urls: fileUrls, model,
-        target: selectedTarget.label, target_type: selectedTarget.type,
         styles: sharedStyles.map((style) => ({ name: style.name, category: style.category, style_prompt: style.style_prompt })),
         project_style: projectStylePayload(projectStyle),
         color_palette: palettePayload
@@ -155,7 +151,7 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
           direction: `sheet_${viewType}`,
           rating: 3,
           tags: data.tags || [],
-          context: { mode: 'viewpoint', subject, viewType, viewCustom, desc, model, target: targetKey, file_urls: fileUrls, color_palette_id: selectedPalette?.id, color_palette_name: selectedPalette?.name }
+          context: { mode: 'viewpoint', subject, viewType, viewCustom, desc, model, file_urls: fileUrls, color_palette_id: selectedPalette?.id, color_palette_name: selectedPalette?.name }
         });
         onSaved?.();
       } catch {}
@@ -197,11 +193,9 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
     setMultiResult(null);
     try {
       const fileUrls = await uploadImages();
-      const selectedTarget = TARGETS.find((t) => t.key === targetKey) || TARGETS[0];
       const res = await base44.functions.invoke('enhancePrompt', {
         mode: 'multi_view', subject,
         raw_input: desc, file_urls: fileUrls, model,
-        target: selectedTarget.label, target_type: selectedTarget.type,
         styles: sharedStyles.map((style) => ({ name: style.name, category: style.category, style_prompt: style.style_prompt })),
         project_style: projectStylePayload(projectStyle),
         color_palette: palettePayload
@@ -284,7 +278,6 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
 
       <div className="flex gap-2">
         <IconPicker label="大模型" items={chatModelItems} value={model} onChange={setModel} />
-        <IconPicker label="喂给" items={TARGETS} value={targetKey} onChange={setTargetKey} />
       </div>
 
       <Button

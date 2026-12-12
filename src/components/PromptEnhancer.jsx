@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
-import { GROUPS, STYLES, TARGETS, PLACEHOLDERS } from '@/lib/directions';
+import { GROUPS, STYLES, PLACEHOLDERS } from '@/lib/directions';
 import { useChatModelItems } from '@/components/ChatModelManager';
 import CustomDirectionForm from '@/components/CustomDirectionForm';
 import DirectionDetail from '@/components/DirectionDetail';
@@ -68,7 +68,6 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
   const [direction, setDirection] = useState('character_default');
   const [model, setModel] = useState('automatic');
   const chatModelItems = useChatModelItems();
-  const [targetKey, setTargetKey] = useState('imagine2');
   const [rawInput, setRawInput] = useState('');
   const [images, setImages] = useState([]);
   const [dragOver, setDragOver] = useState(false);
@@ -141,7 +140,6 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
         if (ctx.subject) setViewpointSubject(ctx.subject);
         if (ctx.direction) setDirection(ctx.direction);
         if (ctx.model) setModel(ctx.model);
-        if (ctx.target) setTargetKey(ctx.target);
         if (ctx.project_style_id) setProjectStyleId(ctx.project_style_id);
         if (ctx.raw_input) setRawInput(ctx.raw_input);
         if (ctx.file_urls?.length) setImages(ctx.file_urls.map((url) => ({ file: null, preview: url, url })));
@@ -273,16 +271,12 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
         }
         fileUrls = [...uploaded, ...existingUrls];
       }
-      const selectedTarget = TARGETS.find((t) => t.key === targetKey) || TARGETS[0];
       const useStyleSwap = selectedStyles.length > 0 && group === 'character' && fileUrls && fileUrls.length > 0;
       const payload = {
         raw_input: rawInput,
         direction: selected.key,
         file_urls: fileUrls,
         model,
-        target: selectedTarget.key,
-        target_label: selectedTarget.label,
-        target_type: selectedTarget.type
       };
       if (selectedStyles.length > 0) {
         payload.styles = selectedStyles.map((s) => ({
@@ -327,7 +321,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
           direction: data.direction || selected.key,
           rating: 3,
           tags: data.tags || [],
-          context: { mode: useStyleSwap ? 'style_swap' : 'enhance', group, direction: selected.key, model, target: targetKey, raw_input: rawInput, file_urls: bridgeSessionId ? undefined : fileUrls, image_count:bridgeSessionId ? fileUrls?.length || 0 : undefined, style_names: selectedStyles.map((s) => s.name), project_style_id: projectStyleId || undefined, color_palette_id: selectedPalette?.id, color_palette_name: selectedPalette?.name }
+          context: { mode: useStyleSwap ? 'style_swap' : 'enhance', group, direction: selected.key, model, raw_input: rawInput, file_urls: bridgeSessionId ? undefined : fileUrls, image_count:bridgeSessionId ? fileUrls?.length || 0 : undefined, style_names: selectedStyles.map((s) => s.name), project_style_id: projectStyleId || undefined, color_palette_id: selectedPalette?.id, color_palette_name: selectedPalette?.name }
         });
         savedId = saved.id;
         onSaved?.();
@@ -376,7 +370,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
           direction: result.direction || selected.key,
           rating: good ? 5 : 1,
           tags: result.tags,
-          context: { mode: 'enhance', group, direction: selected.key, model, target: targetKey, raw_input: rawInput, file_urls: result._fileUrls || null }
+          context: { mode: 'enhance', group, direction: selected.key, model, raw_input: rawInput, file_urls: result._fileUrls || null }
         });
       }
       setRated(true);
@@ -661,7 +655,6 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
 
       <div className="flex gap-2">
         <IconPicker label="大模型" items={chatModelItems} value={model} onChange={setModel} />
-        <IconPicker label="喂给" items={TARGETS} value={targetKey} onChange={setTargetKey} />
       </div>
 
       {/* 描述输入框 */}
