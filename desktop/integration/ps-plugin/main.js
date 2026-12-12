@@ -262,7 +262,7 @@ function renderTasks(){
  const notice=(message,error=false)=>{const text=scrubVoiceCopy(message);if(!text)return;const p=document.createElement('p');p.className='task-message'+(error?' task-error':'');p.textContent=text;root.appendChild(p);};
  if(record.state==='submitting'||record.tasks?.some(t=>t.state==='running'))notice((record.phase||'生成中')+'，可继续操作；完成后回到历史查看。');
  if(record.prepareNote)notice(record.prepareNote,false);
- if(record.error)notice(record.error,true);
+ if(record.error)notice(record.error.startsWith('未收到任务编号。')?'历史提交待核对，刷新不会重发这笔任务。':record.error,true);
  let total=0;
  (record.tasks||[]).forEach(task=>{
   if(task.error)notice(task.error,true);
@@ -536,13 +536,27 @@ function requestSelectionRead(){
   status('正在读取选区…');
   return withBusy(()=>readSelection());
 }
+let checkingUpdate=false;
 async function reloadPanel(){
-  status('正在重载面板…');
-  try{await withTimeout(Promise.resolve().then(()=>saveCurrent()),3000,'保存超时');}
-  catch(error){status('保存当前内容失败，仍将重载面板：'+(error.message||error),true);}
-  try{if(selectedJobId)localStorage.setItem('lk888-reload-job-id',selectedJobId);}catch(_){}
-  if(typeof location==='undefined'||typeof location.reload!=='function'){status('当前 Photoshop 不支持面板重载。',true);return;}
-  location.reload();
+  if(checkingUpdate)return;
+  if(activeSubmissions.size||busy||optimizing){status('请等当前提交或编辑完成后再刷新。');return;}
+  checkingUpdate=true;
+  try{
+    status('正在检查局部改图更新…');
+    let notice;
+    try{
+      const result=await voice.request('/plugin/update','POST');
+      if(!result.version)throw new Error();
+      notice=(result.updated?'已安装 ':'当前版本 ')+result.version;
+    }catch{notice='在线检查未完成，已重载本地版。请确认局部改图助手已更新并联网。';}
+    if(activeSubmissions.size||busy||optimizing){status('当前操作结束后请再次刷新。');return;}
+    await withTimeout(Promise.resolve().then(()=>saveCurrent()),3000,'保存超时');
+    if(selectedJobId)localStorage.setItem('lk888-reload-job-id',selectedJobId);
+    if(typeof location==='undefined'||typeof location.reload!=='function'){status('请重启 Photoshop 加载当前版本。',true);return;}
+    localStorage.setItem('lk888-update-notice',notice);
+    location.reload();
+  }catch{status('无法保存当前内容，已暂停重载。',true);}
+  finally{checkingUpdate=false;}
 }
 function bindPress(id,handler){
   const node=$(id);
@@ -1026,7 +1040,9 @@ async function init() {
       }).catch(()=>{});
     },250);
   }).catch(()=>{});
-  if (job) status(job.imported ? '上次结果已导入，可以继续生成。' : job.taskId ? '存在未结束任务：' + job.taskId + '。请查询原任务。' : '上次提交状态不确定，请先到平台确认任务。');
+  const updateNotice=localStorage.getItem('lk888-update-notice');
+  if(updateNotice){localStorage.removeItem('lk888-update-notice');status(updateNotice);}
+  else if (job) status(job.imported ? '上次结果已导入，可以继续生成。' : job.taskId ? '存在未结束任务：' + job.taskId + '。请查询原任务。' : '上次提交状态不确定，请先到平台确认任务。');
   refresh();
 
 }

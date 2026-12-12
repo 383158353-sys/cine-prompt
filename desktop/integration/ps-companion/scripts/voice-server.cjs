@@ -95,7 +95,7 @@ function forwardGenerate(raw) {
     req.end(data);
   });
 }
-function createVoiceServer({ spawnWorker = worker, clipboardReader = readClipboard, dropWindowLauncher = openDropWindow, overlayLauncher = openDropOverlay, annotationWindowLauncher = openAnnotationWindow, generateProxy = forwardGenerate, pathReader = readDroppedFile, imagePicker = null } = {}) {
+function createVoiceServer({ spawnWorker = worker, clipboardReader = readClipboard, dropWindowLauncher = openDropWindow, overlayLauncher = openDropOverlay, annotationWindowLauncher = openAnnotationWindow, generateProxy = forwardGenerate, pathReader = readDroppedFile, updatePlugin = null, imagePicker = null } = {}) {
   let active = null, readiness = { state: 'starting' };
   const sessions = new Map();
   const dropSessions = new Map();
@@ -173,6 +173,10 @@ function createVoiceServer({ spawnWorker = worker, clipboardReader = readClipboa
     }
     if (!trustedOrigin || request.headers['x-ps-local-voice'] !== '1') return reply(403,{message:'仅允许本机插件调用。'});
     const url = new URL(request.url,'http://127.0.0.1');
+    if (url.pathname === '/plugin/update' && request.method === 'POST') {
+      if (!updatePlugin) return reply(404,{message:'助手版本不支持更新'});
+      return updatePlugin().then(result=>reply(200,result),()=>reply(503,{message:'无法完成更新'}));
+    }
     if (url.pathname === '/health' && request.method === 'GET') return reply(200,{...readiness,service:'ps-local-edit-helper',version:'0.1.12',pid:process.pid,standalone:false,integrated:true,dropReady:overlayReady});
     if (url.pathname === '/images/prepare' && request.method === 'POST') {
       readJsonBody(request, 128 * 1024 * 1024, parsed => {

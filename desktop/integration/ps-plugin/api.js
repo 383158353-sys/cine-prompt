@@ -45,13 +45,19 @@ function imageSources(payload) {
 function taskIdentifier(payload) {
   const seen=new Set();
   function read(value,depth=0,taskContext=false){
+    if(depth<=6 && typeof value==='string' && /^[{[]/.test(value.trim())){
+      try{return read(JSON.parse(value),depth+1,taskContext);}catch{return '';}
+    }
     if(depth>6||!value||typeof value!=='object'||seen.has(value))return '';
     seen.add(value);
     if(Array.isArray(value))return value.length===1?read(value[0],depth+1,taskContext):'';
-    for(const key of ['task_id','taskId','taskID','job_id','jobId',...(taskContext?['id']:[])]){
+    const queued=/^(pending|submitted|queued|running|processing|in_progress)$/i.test(value.state||value.status);
+    const keys=Object.keys(value).filter(k=>/^(task|job)[_-]?id$/i.test(k));
+    if(taskContext||queued) keys.push('id');
+    for(const key of keys){
       const id=value[key];if((typeof id==='string'&&id.trim())||(typeof id==='number'&&Number.isFinite(id)))return String(id).trim();
     }
-    for(const key of ['data','result','task','job']){let child=value[key];if(typeof child==='string'){try{child=JSON.parse(child);}catch{continue;}}const id=read(child,depth+1,taskContext||key==='task'||key==='job');if(id)return id;}
+    for(const key of ['data','result','task','job','tasks','jobs','response','payload']){let child=value[key];if(typeof child==='string'){try{child=JSON.parse(child);}catch{continue;}}const id=read(child,depth+1,taskContext||key==='task'||key==='job');if(id)return id;}
     return '';
   }
   return read(payload);
@@ -123,11 +129,23 @@ class MediaClient {
       else {const error=new Error('当前平台未返回可唯一确认的 Banana 2.1 模型 ID；尚未提交生图任务。请在设置中刷新平台模型。');error.terminal=true;throw error;}
     }
     const payload = await this.request('/v1/media/generate', { model, prompt, params: { ...params, images } });
+    const data=unwrap(payload);
+    const rejected=[data,payload].find(item=>/^(failed|failure|error|rejected|cancelled|canceled)$/i.test(item?.state||item?.status));
+    if(rejected)throw Object.assign(new Error(providerError(rejected,200)),{terminal:true});
     const taskId = taskIdentifier(payload);
     if (taskId) return taskId;
-    const completedImages = imageSources(payload);
+    const reason=[data,payload].find(item=>item && (item.msg||item.message||item.detail) &&
+      item.code!=null && !/^(0|1|2[0-9]{2}|ok|success|成功)$/i.test(item.code));
+    if(reason){
+      const definitive=/^(400|401|403|404|413|422|429)$/.test(reason.code);
+      throw Object.assign(new Error(providerError(reason,200)+(definitive?'':'。请先核对平台任务，勿重复生成。')),
+        {terminal:definitive,uncertain:!definitive});
+    }
+    const completedImages = imageSources(payload).filter(source=>!images.includes(source));
     if (completedImages.length) return {images:completedImages};
-    const failure = new Error('平台未返回可识别的任务编号或图片，提交结果待确认。请先到平台确认任务，勿重复生成。');
+    const detail=[data,payload].find(item=>typeof item?.message==='string'||typeof item?.msg==='string');
+    const note=detail?providerError(detail,200):'未收到任务编号或图片';
+    const failure = new Error(model+' · '+note+'。请先核对平台任务，勿重复生成。');
     failure.uncertain = true;
     throw failure;
   }

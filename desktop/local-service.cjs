@@ -5,10 +5,11 @@ const {EventEmitter} = require('node:events');
 const {PassThrough} = require('node:stream');
 const path = require('node:path');
 
-async function startLocalService({port=17402}={}) {
+async function startLocalService({port=17402,updatePlugin}={}) {
   const {annotationWindow,dropWindow}=createToolWindows(port);
   const {createVoiceServer} = require(path.join(process.resourcesPath,'ps-companion/scripts/voice-server.cjs'));
   const server = createVoiceServer({
+    updatePlugin,
     ...(process.platform==='darwin'?{spawnWorker(probe) {
       const child = new EventEmitter();
       child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();

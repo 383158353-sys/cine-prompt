@@ -14,7 +14,7 @@ app.whenReady().then(async()=>{
   try{
     syncPlugin(path.join(process.resourcesPath,'ps-plugin'),target);
     await require('./legacy-service.cjs').stopLegacyService(app.getPath('userData'));
-    service=await require('./local-service.cjs').startLocalService({port:17402});
+    service=await require('./local-service.cjs').startLocalService({port:17402,updatePlugin:require('./plugin-update.cjs')(target)});
   }catch(error){
     dialog.showErrorBox('局部改图连接未能启动',error.code==='EADDRINUSE'?'旧版连接程序占用了端口，请退出旧版后重开插件。':error.message);
     app.quit();
