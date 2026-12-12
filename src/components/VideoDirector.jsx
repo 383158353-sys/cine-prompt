@@ -13,6 +13,7 @@ import PromptOutput from '@/components/PromptOutput';
 import ResultBoundary from '@/components/ResultBoundary';
 import ImageAnnotator from '@/components/ImageAnnotator';
 import { compressImages } from '@/lib/compressImage';
+import { resolveOrderedImageUrls } from '@/lib/orderedImageUrls';
 import { urlToFile } from '@/lib/urlToFile';
 import { Switch } from '@/components/ui/switch';
 
@@ -64,18 +65,7 @@ export default function VideoDirector({ onSaved, initialContext, sharedStyles = 
     setResult(null);
     console.log('[VideoDirector] sending mode=video_director, raw_input:', rawInput);
     try {
-      let fileUrls = null;
-      const newFiles = images.filter((img) => img.file).map((img) => img.file);
-      const existingUrls = images.filter((img) => img.url && !img.file).map((img) => img.url);
-      if (newFiles.length > 0 || existingUrls.length > 0) {
-        let uploaded = [];
-        if (newFiles.length > 0) {
-          const compressed = await compressImages(newFiles);
-          const uploads = await Promise.all(compressed.map((f) => base44.integrations.Core.UploadFile({ file: f })));
-          uploaded = uploads.map((u) => u.file_url);
-        }
-        fileUrls = [...uploaded, ...existingUrls];
-      }
+      const fileUrls = images.length ? await resolveOrderedImageUrls(images, { compressImages, uploadFile: base44.integrations.Core.UploadFile }) : null;
       const res = await base44.functions.invoke('enhancePrompt', {
         mode: 'video_director',
         raw_input: rawInput,
@@ -137,6 +127,7 @@ export default function VideoDirector({ onSaved, initialContext, sharedStyles = 
           {images.map((img, idx) => (
             <div key={idx} className="relative rounded-lg overflow-hidden border border-border/60 w-20 h-20">
               <img src={img.preview} alt={`参考图${idx + 1}`} className="w-full h-full object-cover" />
+              <span className="pointer-events-none absolute left-1 top-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">图{idx + 1}</span>
               <button
                 onClick={() => removeImage(idx)}
                 className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80"

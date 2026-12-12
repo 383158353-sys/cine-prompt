@@ -11,6 +11,7 @@ import { useImagePaste } from '@/hooks/useImagePaste';
 import ImageAnnotator from '@/components/ImageAnnotator';
 import ResultBoundary from '@/components/ResultBoundary';
 import { compressImages } from '@/lib/compressImage';
+import { resolveOrderedImageUrls } from '@/lib/orderedImageUrls';
 import { urlToFile } from '@/lib/urlToFile';
 import ReactMarkdown from 'react-markdown';
 
@@ -115,15 +116,7 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
     onTaskStatus?.('running');
     setResult(null);
     try {
-      const newFiles = images.filter((img) => img.file).map((img) => img.file);
-      const existingUrls = images.filter((img) => img.url && !img.file).map((img) => img.url);
-      let file_urls = [];
-      if (newFiles.length > 0) {
-        const compressed = await compressImages(newFiles);
-        const uploads = await Promise.all(compressed.map((f) => base44.integrations.Core.UploadFile({ file: f })));
-        file_urls = uploads.map((u) => u.file_url);
-      }
-      file_urls = [...file_urls, ...existingUrls];
+      const file_urls = await resolveOrderedImageUrls(images, { compressImages, uploadFile: base44.integrations.Core.UploadFile });
       const res = await base44.functions.invoke('enhancePrompt', {
         mode: 'repair',
         hd_upscale: hdUpscale,
@@ -196,6 +189,7 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
           {images.map((img, idx) => (
             <div key={idx} className="relative rounded-lg overflow-hidden border border-border/60 w-24 h-24">
               <img src={img.preview} alt={`场景图${idx + 1}`} className="w-full h-full object-cover" />
+              <span className="pointer-events-none absolute left-1 top-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">图{idx + 1}</span>
               <button onClick={() => removeImage(idx)} className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80">
                 <X className="w-3 h-3" />
               </button>

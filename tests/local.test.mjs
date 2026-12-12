@@ -109,6 +109,21 @@ test('local application integration with a mock OpenAI-compatible provider', asy
       if(['enhance','repair','sheet','video_director'].includes(mode)){const textPart=last.body.messages.at(-1).content.find(c=>c.type==='text')?.text||'';assert.match(textPart,/梦核咖啡/);assert.match(textPart,/短发/);}
     });
   }
+  await t.test('multi-image repair binds UI indices before assigning edit and reference roles', async () => {
+    const left = 'https://example.test/left.png';
+    const right = 'https://example.test/right.png';
+    const request = '用图1的脸替换图2的脸，只修改图2的脸';
+    const result = await fn('enhancePrompt', { mode:'repair', raw_input:request, file_urls:[left, right] });
+    assert.equal(result.status, 200, JSON.stringify(result.data));
+    const content = calls.at(-1).body.messages.at(-1).content;
+    assert.equal(content.length, 5);
+    assert.ok(content[0].text.includes(request));
+    assert.match(content[0].text, /五官取自图1、修改图2、保留图2其余内容/);
+    assert.match(content[1].text, /^图1/);
+    assert.equal(content[2].image_url.url, left);
+    assert.match(content[3].text, /^图2/);
+    assert.equal(content[4].image_url.url, right);
+  });
   await t.test('project styles separate subject requirements in actual model requests',async()=>{
     const project_style={name:'共享项目',system_prompt:'共同暖色调',character_prompt:'人物专属蓝色外套',scene_prompt:'场景专属白色石材'};
     for(const request of [{direction:'character_default'},{direction:'scene_default'},{mode:'sheet',subject:'scene'}]) {

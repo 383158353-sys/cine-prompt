@@ -116,7 +116,10 @@ export async function InvokeLLM({ prompt, file_urls = [], response_json_schema, 
   }
   const content = [{ type:'text', text:prompt }];
   const imageBudget = Math.min(750_000, Math.floor(2_700_000 / Math.max(1, file_urls.length)));
-  for (const url of file_urls) content.push({ type:'image_url', image_url:{url: await imageUrl(url, imageBudget)} });
+  for (const [index, url] of file_urls.entries()) {
+    if (file_urls.length > 1) content.push({ type:'text', text:`图${index + 1}（Image ${index + 1}）：紧随此标签的图片 / image immediately following this label.` });
+    content.push({ type:'image_url', image_url:{url: await imageUrl(url, imageBudget)} });
+  }
   const messages = [];
   if (response_json_schema) messages.push({role:'system', content:`Return only valid JSON matching this schema. Do not use Markdown fences.\n${JSON.stringify(response_json_schema)}`});
   messages.push({role:'user', content: file_urls.length ? content : prompt});

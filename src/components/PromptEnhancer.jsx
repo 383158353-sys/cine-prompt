@@ -21,6 +21,7 @@ import PromptOutput from '@/components/PromptOutput';
 import ResultBoundary from '@/components/ResultBoundary';
 import { toast } from '@/components/ui/use-toast';
 import { compressImages } from '@/lib/compressImage';
+import { resolveOrderedImageUrls } from '@/lib/orderedImageUrls';
 import { createPaletteImage } from '@/lib/paletteImage';
 import { PROJECT_STYLES, projectStylePayload } from '../../shared/project-styles.mjs';
 import { urlToFile } from '@/lib/urlToFile';
@@ -255,24 +256,18 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
     setResult(null);
     setRated(false);
     try {
-      let fileUrls = null;
-      let bridgeAddedImages=[];
-      const newFiles = images.filter((img) => img.file).map((img) => img.file);
-      const existingUrls = images.filter((img) => img.url && !img.file).map((img) => img.url);
-      if (newFiles.length > 0 || existingUrls.length > 0) {
-        let uploaded = [];
-        if (newFiles.length > 0) {
-          const compressed = await compressImages(newFiles);
-          const uploads = await Promise.all(compressed.map((f) => base44.integrations.Core.UploadFile({ file: f })));
-          uploaded = uploads.map((u) => u.file_url);
-          if(bridgeSessionId){
-            const available=Math.max(0,6-bridgeOriginalCount);
-            if (compressed.length > available) throw new Error(`PS 最多接收 6 张图片，当前还可添加 ${available} 张。请删除多余参考图后再增强。`);
-            bridgeAddedImages=await Promise.all(compressed.map(async(file,index)=>({name:newFiles[index]?.name || `影词魔方新增图片${index+1}.webp`,data:await fileDataUrl(file)})));
-          }
-        }
-        fileUrls = [...uploaded, ...existingUrls];
-      }
+      let bridgeAddedImages = [];
+      const fileUrls = images.length ? await resolveOrderedImageUrls(images, {
+        compressImages,
+        uploadFile: base44.integrations.Core.UploadFile,
+        onCompressed: bridgeSessionId ? async (compressed, files) => {
+          const available = Math.max(0, 6 - bridgeOriginalCount);
+          if (compressed.length > available) throw new Error(`PS 最多接收 6 张图片，当前还可添加 ${available} 张。请删除多余参考图后再增强。`);
+          bridgeAddedImages = await Promise.all(compressed.map(async (file, index) => ({
+            name: files[index]?.name || `影词魔方新增图片${index + 1}.webp`, data: await fileDataUrl(file)
+          })));
+        } : undefined
+      }) : null;
       const selectedTarget = TARGETS.find((t) => t.key === targetKey) || TARGETS[0];
       const useStyleSwap = selectedStyles.length > 0 && group === 'character' && fileUrls && fileUrls.length > 0;
       const payload = {
@@ -624,6 +619,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
           {images.map((img, idx) => (
             <div key={idx} className="relative rounded-lg overflow-hidden border border-border/60 w-24 h-24">
               <img src={img.preview} alt={`参考图${idx + 1}`} className="w-full h-full object-cover" />
+              <span className="pointer-events-none absolute left-1 top-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">图{idx + 1}</span>
               <button
                 onClick={() => removeImage(idx)}
                 className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80"

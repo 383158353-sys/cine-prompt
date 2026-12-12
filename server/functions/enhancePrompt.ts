@@ -1351,7 +1351,7 @@ export default async function(req) {
       if (repairFileUrls.length === 0) return Response.json({ error: '请上传场景图片' }, { status: 400 });
 
       const repairContext = (body.raw_input || '').toString().trim();
-      let repairPromptText = `${PRODUCTION_DESIGN_REPAIR_SKILL}\n\n用户上传了一张场景图，并在图上用红色圆圈/椭圆标注了需要修复的错误区域，可能还附有红色文字说明。请根据用户的标注生成精准的局部修复提示词。\n\n标注说明：\n- 红色圆圈/椭圆 = 用户标记的需要修复的错误区域\n- 红色文字 = 用户对该区域的修改说明\n\n请根据图中标注的区域和文字说明，生成精准的局部修复提示词。遵循最小修改原则——只修复用户标注的区域，保持其余部分完全不变。`;
+      let repairPromptText = `${PRODUCTION_DESIGN_REPAIR_SKILL}\n\n用户上传了待修图，可能还有参考图。用户可用文字、红色圈注或两者说明修改要求；不要假定图片一定有标注。\n\n标注说明：\n- 红色圆圈/椭圆 = 用户标记的需要修复的错误区域\n- 红色文字 = 用户对该区域的修改说明\n\n请根据用户文字或可见标注写精准的局部修复提示词。只修改明确指定的属性或区域，保持待修图其余内容不变。`;
       const hdUpscale = body.hd_upscale === true;
       if (hdUpscale) {
         repairPromptText = `根据随请求提供的原图，写一份可直接用于图像模型的高清放大提示词。先辨认原图中已有的物件、人物及可见属性，再将图中实际可见的细节写入最终提示词，不要只罗列通用画质关键词。
@@ -1362,6 +1362,9 @@ export default async function(req) {
       const repairPalette = hdUpscale ? undefined : normalizeColorPalette(body.color_palette, 'environment');
       if (repairContext) {
         repairPromptText += `\n\n用户补充的文字描述：${repairContext}`;
+      }
+      if (repairFileUrls.length > 1) {
+        repairPromptText += `\n\n【图片编号绑定】图1是界面从左起第一张，图2是第二张，后续类推。编号只按实际传入的图片标签，不按内容、标注、出现措辞或你对“原图”的猜测重排。${hdUpscale ? '以用户明确指定要放大的图片为目标；未指定时只放大图1，其他图不提供可移植细节。' : '编号和用途是两回事。以用户明确要求确定待修图和参考图。“用图1的脸替换图2的脸”意为五官取自图1、修改图2、保留图2其余内容。不要默认图1总是待修图。多图时，中英文成品均先用图号明确待修图与参考来源，再写修改与保留项。'}`;
       }
       if (!hdUpscale) repairPromptText += sharedContextInstruction;
       repairPromptText += hdUpscale
