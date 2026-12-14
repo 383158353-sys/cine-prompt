@@ -63,9 +63,9 @@ async function waitForServer() {
   throw new Error('影词魔方服务启动超时');
 }
 
-function showWindow(url='/') {
+function showWindow() {
   if(!mainWindow)return;
-  if(url)mainWindow.loadURL(BASE_URL+url);
+  if(!mainWindow.webContents.getURL() && !mainWindow.webContents.isLoading()) mainWindow.loadURL(BASE_URL+'/');
   mainWindow.show();mainWindow.restore();mainWindow.focus();
 }
 
@@ -81,7 +81,15 @@ async function pollBridge() {
   try{
     const response=await fetch(`${BASE_URL}/api/bridge/activity?after=${eventCursor}`,{headers:{'X-Cine-Bridge':'1'}});
     const event=await response.json();
-    if(event.sequence>eventCursor){eventCursor=event.sequence;if(event.sessionId && event.state==='waiting')showWindow(`/?bridge=${encodeURIComponent(event.sessionId)}`);}
+    if(event.sequence>eventCursor){
+      if(event.sessionId && event.state==='waiting'){
+        showWindow('/');
+        if (!mainWindow.webContents.isLoading() && mainWindow.webContents.getURL().startsWith(BASE_URL+'/')) {
+          mainWindow.webContents.send('cine:session',event.sessionId);
+          eventCursor=event.sequence;
+        }
+      } else eventCursor=event.sequence;
+    }
   }catch{}
   setTimeout(pollBridge,500).unref?.();
 }

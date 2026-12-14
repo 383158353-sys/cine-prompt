@@ -6,8 +6,8 @@ export function bridgeIdFromSearch(search = '') {
   return typeof id === 'string' ? id.trim() : '';
 }
 
-export function initialEnhanceGroup(search = '') {
-  return bridgeIdFromSearch(search) ? 'repair' : 'character';
+export function initialEnhanceGroup(search = '', fallback = 'character') {
+  return bridgeIdFromSearch(search) ? 'repair' : fallback;
 }
 
 export function bridgeBannerCopy({ group, completed }) {

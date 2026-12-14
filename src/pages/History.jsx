@@ -1,3 +1,5 @@
+import { feedbackSummary } from '../../shared/prompt-feedback.mjs';
+import PromptFeedback from '@/components/PromptFeedback';
 import React, { useState, useEffect, useCallback } from 'react';
 import { base44 } from '@/api/base44Client';
 import { Link, useNavigate } from 'react-router-dom';
@@ -63,7 +65,7 @@ function HistoryCard({ prompt, onChanged }) {
     >
       <div className="flex items-start justify-between gap-2 mb-2">
         <h3 className="font-medium text-sm leading-snug line-clamp-2 flex-1">{prompt.title}</h3>
-        <button onClick={handleFavorite} className="shrink-0 mt-0.5">
+        <button aria-label={prompt.is_favorite ? "取消收藏" : "收藏"} onClick={handleFavorite} className="shrink-0 mt-0.5">
           <Star
             className={`w-4 h-4 transition-colors ${
               prompt.is_favorite ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/40 hover:text-amber-400'
@@ -114,6 +116,7 @@ function HistoryCard({ prompt, onChanged }) {
         </div>
       )}
 
+      <PromptFeedback record={prompt} />
       <div className="flex gap-1 mt-3 pt-2 border-t border-border/30">
         <button
           onClick={handleCopy}
@@ -145,6 +148,14 @@ function HistoryCard({ prompt, onChanged }) {
 
 export default function History() {
   const [prompts, setPrompts] = useState([]);
+  useEffect(() => {
+    const sync = event => {
+      const detail = event.detail;
+      setPrompts(rows => rows.map(row => row.id === detail.id ? detail : row));
+    };
+    window.addEventListener('cine:feedback', sync);
+    return () => window.removeEventListener('cine:feedback', sync);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('全部');
@@ -163,6 +174,7 @@ export default function History() {
 
   useEffect(() => { load(); }, [load]);
 
+  const summary = feedbackSummary(prompts);
   const filtered = prompts.filter((p) => {
     if (filter === '收藏') {
       if (!p.is_favorite) return false;
@@ -198,6 +210,11 @@ export default function History() {
       </header>
 
       <main className="max-w-6xl mx-auto px-5 py-6">
+        <details className="mb-4 text-xs text-muted-foreground">
+          <summary className="cursor-pointer">反馈概览 · 最近 {prompts.length} 条中已评 {summary.ratings.reduce((a,b) => a+b,0)} 条</summary>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2">{summary.ratings.map((count,i) => <span key={i}>{i+1} 星 · {count}</span>)}</div>
+          {Object.keys(summary.edits).length > 0 && <p className="mt-2">改稿涉及（按任务去重） · {Object.entries(summary.edits).map(([key,n]) => key + ' ' + n).join('、')}</p>}
+        </details>
         <div className="relative mb-4">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input

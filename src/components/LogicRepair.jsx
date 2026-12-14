@@ -1,3 +1,5 @@
+import PromptFeedback from '@/components/PromptFeedback';
+import { copyDraft, useTaskRun, usePromptHistory } from '@/lib/promptHistory';
 import { projectStylePayload } from '../../shared/project-styles.mjs';
 import React, { useState, useRef, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
@@ -63,14 +65,15 @@ function PromptBlock({ title, text, accent }) {
   );
 }
 
-export default function LogicRepair({ onSaved, initialContext, sharedImages, onSharedImagesChange, sharedContext, onSharedContextChange, sharedModel, onSharedModelChange, selectedStyles = [], projectStyle, selectedPalette, onSelectedPaletteChange = (_value) => {}, onBridgeComplete, active = true, onTaskStatus }) {
+export default function LogicRepair({ onFork = undefined, onSaved, initialContext, sharedImages, onSharedImagesChange, sharedContext, onSharedContextChange, sharedModel, onSharedModelChange, selectedStyles = [], projectStyle, selectedPalette, onSelectedPaletteChange = (_value) => {}, onBridgeComplete, active = true, onTaskStatus }) {
   const [localImages, setLocalImages] = useState(() => initialContext?.file_urls?.map((url) => ({ file: null, preview: url, url })) || []);
   const [dragOver, setDragOver] = useState(false);
   const [localContext, setLocalContext] = useState(initialContext?.context || '');
   const [localModel, setLocalModel] = useState(initialContext?.model || 'automatic');
   const chatModelItems = useChatModelItems();
-  const [hdUpscale, setHdUpscale] = useState(false);
+  const [hdUpscale, setHdUpscale] = useState(Boolean(initialContext?.hd_upscale));
   const [loading, setLoading] = useState(false);
+  const saveHistory = usePromptHistory();
   const [result, setResult] = useState(null);
   const [annotateIdx, setAnnotateIdx] = useState(null);
   const [showAnnotator, setShowAnnotator] = useState(false);
@@ -85,7 +88,7 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
   const setModel = onSharedModelChange ?? setLocalModel;
 
   useEffect(() => {
-    if (result && resultRef.current) {
+    if (active && result && resultRef.current) {
       resultRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }, [result]);
@@ -110,8 +113,13 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
     setAnnotateIdx(null);
   };
 
+  const forkVersion = (run = false) => {
+    const draft = copyDraft(images, result, {model, context, hd_upscale:hdUpscale, _run: run ? 'LogicRepair' : null});
+    onFork?.({...draft, text:context, model});
+  };
   const handleRepair = async () => {
     if (images.length === 0) return;
+    if (result && onFork && !onBridgeComplete) return forkVersion(true);
     setLoading(true);
     onTaskStatus?.('running');
     setResult(null);
@@ -134,21 +142,21 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
       const data = res?.data ?? res;
       if (!data || data.error) throw new Error(data?.error || '修复失败');
       if (hdUpscale && data.hd_upscale !== true) throw new Error('当前服务未加载高清放大模式，请重启影词魔方后重试。');
+      let historyRecord = null;
       try {
-        await base44.entities.Prompt.create({
+        historyRecord = await saveHistory({
           title: data.title || '逻辑修复',
           raw_input: context || '逻辑修复',
           content: data.repair_prompt_en || '',
           content_zh: data.repair_prompt_zh || '',
           category: '场景构图',
           direction: 'repair',
-          rating: 3,
           tags: data.tags || [],
-          context: { mode: 'repair', context, model, file_urls, style_names: selectedStyles.map((style) => style.name), project_style_id: projectStyle?.id, color_palette_id: selectedPalette?.id, color_palette_name: selectedPalette?.name }
-        });
+          context: { mode: 'repair', hd_upscale: hdUpscale, context, model, file_urls, style_names: selectedStyles.map((style) => style.name), project_style_id: projectStyle?.id, color_palette_id: selectedPalette?.id, color_palette_name: selectedPalette?.name }
+        }, images, initialContext);
         onSaved?.();
       } catch {}
-      setResult(data);
+      setResult({ ...data, _history: historyRecord });
       onTaskStatus?.('done');
       if (onBridgeComplete) {
         await onBridgeComplete({
@@ -158,6 +166,7 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
         });
       }
       try {
+        if (!visibleTask.current) return;
         await navigator.clipboard.writeText(data.repair_prompt_zh || '');
         toast({ title: hdUpscale ? '已自动复制中文高清放大提示词' : '已自动复制中文修复提示词' });
       } catch {
@@ -171,6 +180,7 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
       setLoading(false);
     }
   };
+  const visibleTask = useTaskRun(active, initialContext, 'LogicRepair', handleRepair);
 
   return (
     <div className="flex flex-col gap-4">
@@ -240,6 +250,7 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
 
       <IconPicker label="大模型" items={chatModelItems} value={model} onChange={setModel} />
 
+      {onFork && <button type="button" onClick={() => forkVersion()} className="self-end text-xs text-muted-foreground hover:text-foreground py-1">另开修改 ↗</button>}
       <Button onClick={handleRepair} disabled={loading || images.length === 0} className="w-full bg-foreground text-background hover:bg-foreground/90 h-10">
         {loading ? (
           <><Loader2 className="w-4 h-4 mr-2 animate-spin" />生成中…</>
@@ -260,6 +271,7 @@ export default function LogicRepair({ onSaved, initialContext, sharedImages, onS
               </div>
             </div>
 
+            <PromptFeedback record={result._history} />
             {result.scene_analysis && (
               <div className="rounded-lg border border-border/60 overflow-hidden">
                 <button onClick={() => setAnalysisOpen(!analysisOpen)} className="w-full flex items-center gap-1.5 px-3 py-2 bg-muted/30 text-xs font-medium hover:bg-muted/50 transition-colors">

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Button } from '@/components/ui/button';
-import { Copy, Check, ThumbsUp, ThumbsDown, ChevronRight, ChevronDown } from 'lucide-react';
+import PromptFeedback from '@/components/PromptFeedback';
+import { Copy, Check, ChevronRight, ChevronDown } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import DnaLayers from '@/components/DnaLayers';
 
@@ -74,7 +74,7 @@ function CollapsibleSection({ open, setOpen, label, tone = undefined, copyText =
 
 // 统一的提示词输出组件：中文为主、可中英切换、简洁、其余默认折叠。
 // 同时服务于「增强」与「反推」：反推结果带有 character_prompt / scene_prompt / dimension_label。
-export default function PromptOutput({ result, rawInput = undefined, onRate = undefined, rated = undefined, footer = undefined }) {
+export default function PromptOutput({ result, rawInput = undefined, footer = undefined }) {
   const hasCinematic = Boolean(result.cinematic_prompt || result.cinematic_prompt_zh);
   const isReverseStyle = result.mode === 'reverse_style' || Boolean(result.prompt_template);
   const [variant, setVariant] = useState(isReverseStyle ? 'concept' : (hasCinematic ? 'cinematic' : 'concept'));
@@ -259,17 +259,7 @@ export default function PromptOutput({ result, rawInput = undefined, onRate = un
         </CollapsibleSection>
       )}
 
-      {onRate && (
-        <div className="flex gap-1.5 mt-3">
-          <Button variant="outline" size="sm" onClick={() => onRate(true)} disabled={rated} className={`flex-1 ${rated ? 'text-emerald-600 border-emerald-500/40' : ''}`}>
-            <ThumbsUp className="w-3.5 h-3.5 mr-1" />认可
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => onRate(false)} disabled={rated} className="flex-1">
-            <ThumbsDown className="w-3.5 h-3.5 mr-1" />不认可
-          </Button>
-        </div>
-      )}
-      {rated && <p className="text-[10px] text-muted-foreground mt-2 text-center">已记录反馈，系统将持续学习你的偏好</p>}
+      <PromptFeedback record={result._history} />
 
       {footer}
     </div>

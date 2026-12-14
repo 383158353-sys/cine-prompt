@@ -1,3 +1,4 @@
+import { copyDraft, useTaskRun, usePromptHistory } from '@/lib/promptHistory';
 import React, { useState, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
@@ -53,8 +54,8 @@ const REVERSE_CATEGORIES = [
   },
 ];
 
-export default function ReversePrompt({ onSaved, initialContext, active = true, onTaskStatus }) {
-  const [images, setImages] = useState(() => initialContext?.file_urls?.map((url) => ({ file: null, preview: url, url })) || []);
+export default function ReversePrompt({ onFork = undefined, onSaved, initialContext, active = true, onTaskStatus }) {
+  const [images, setImages] = useState(() => initialContext?._images || initialContext?.file_urls?.map((url) => ({ file: null, preview: url, url })) || []);
   const [dragOver, setDragOver] = useState(false);
   const [category, setCategory] = useState(() => {
     if (initialContext?.dimension) {
@@ -67,6 +68,7 @@ export default function ReversePrompt({ onSaved, initialContext, active = true, 
   const [model, setModel] = useState(initialContext?.model || 'automatic');
   const chatModelItems = useChatModelItems();
   const [loading, setLoading] = useState(false);
+  const saveHistory = usePromptHistory();
   const [result, setResult] = useState(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const [dirName, setDirName] = useState('');
@@ -97,8 +99,13 @@ export default function ReversePrompt({ onSaved, initialContext, active = true, 
     setAnnotateIdx(null);
   };
 
+  const forkVersion = (run = false) => {
+    const draft = copyDraft(images, result, {model, refine,dimension, _run: run ? 'ReversePrompt' : null});
+    onFork?.({...draft, text:refine, model});
+  };
   const handleReverse = async () => {
     if (images.length === 0) return;
+    if (result && onFork) return forkVersion(true);
     setLoading(true);
     onTaskStatus?.('running');
     setResult(null);
@@ -110,25 +117,26 @@ export default function ReversePrompt({ onSaved, initialContext, active = true, 
       });
       const data = res.data;
       // 自动存入提示词库（反推结果，含用户原始输入/补充说明）
+      let historyRecord = null;
       try {
-        await base44.entities.Prompt.create({
+        historyRecord = await saveHistory({
           title: data.title || `反推·${dimension}`,
           raw_input: refine || `反推:${dimension}`,
           content: data.enhanced_prompt,
           content_zh: data.enhanced_prompt_zh || '',
           category: data.category || '风格美学',
           direction: `reverse_${dimension}`,
-          rating: 3,
           tags: data.tags || [],
           context: { mode: 'reverse', dimension, refine, model, file_urls }
-        });
+        }, images, initialContext);
         onSaved?.();
       } catch {}
-      setResult(data);
+      setResult({ ...data, _history: historyRecord });
       onTaskStatus?.('done');
       try {
         const copyText = [data.enhanced_prompt_zh || '', data.negative_prompt_zh ? `负向提示词：${data.negative_prompt_zh}` : ''].filter(Boolean).join('\n\n');
         if (!copyText.trim()) throw new Error('未返回中文提示词');
+        if (!visibleTask.current) return;
         await navigator.clipboard.writeText(copyText.trim());
         toast({ title: '已自动复制中文提示词' });
       } catch {
@@ -142,6 +150,7 @@ export default function ReversePrompt({ onSaved, initialContext, active = true, 
       setLoading(false);
     }
   };
+  const visibleTask = useTaskRun(active, initialContext, 'ReversePrompt', handleReverse);
 
   const handleSaveDirection = async () => {
     if (!dirName.trim()) { toast({ title: '请填写方向名称', variant: 'destructive' }); return; }
@@ -279,6 +288,7 @@ export default function ReversePrompt({ onSaved, initialContext, active = true, 
 
       <IconPicker label="大模型" items={chatModelItems} value={model} onChange={setModel} />
 
+      {onFork && <button type="button" onClick={() => forkVersion()} className="self-end text-xs text-muted-foreground hover:text-foreground py-1">另开修改 ↗</button>}
       <Button onClick={handleReverse} disabled={loading || images.length === 0} className="w-full bg-foreground text-background hover:bg-foreground/90 h-10">
         {loading ? (
           <><Loader2 className="w-4 h-4 mr-2 animate-spin" />反推中…</>

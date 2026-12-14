@@ -17,38 +17,70 @@ let historySelectionMode=false, historyDeleteArmed=false, documentTabRowOffset=0
 const historySelectedIds=new Set();
 let localIdSerial=0;
 function nextLocalId(){return 'region-'+Date.now()+'-'+(++localIdSerial);}
-let promptEditor=null,tabsSignature='',historySignature='',optimizing=false,optimizeEpoch=0,lastPromptBeforeOptimize=null,undoOptimizeTimer=null,applyingOptimizedPrompt=false;
+let promptEditor=null,tabsSignature='',historySignature='',optimizing=false,lastPromptBeforeOptimize=null,undoOptimizeTimer=null,applyingOptimizedPrompt=false;
 const resultDownloads=new Map();
 const voice=new VoiceController({context:()=>selectedJobId,onState:data=>promptEditor?.voice(data),onText:text=>promptEditor?.insert(text)});
-const optimizer=new OptimizerClient();
+const optimizers = new Map();
+const pendingOptimizations = new Map();
 function clearOptimizeUndo(){clearTimeout(undoOptimizeTimer);undoOptimizeTimer=null;lastPromptBeforeOptimize=null;if(typeof document!=='undefined')show('undo-optimize',false);}
-function cancelOptimization(){if(!optimizing)return;optimizer.cancel();optimizing=false;++optimizeEpoch;refresh();}
+function cancelOptimization(){
+ const client=optimizers.get(selectedJobId);
+ if(!client)return;
+ optimizers.delete(selectedJobId);client.cancel();
+ pendingOptimizations.delete(selectedJobId);
+ refresh();
+}
 async function optimizePrompt(){
- if(optimizing){cancelOptimization();status('已取消优化。');return;}
+ if(optimizers.has(selectedJobId)){cancelOptimization();status('已取消优化。');return;}
  const text=$('prompt').value.trim();if(!text&&!sourceImage&&!references.length){status('请添加图片或写提示词后再优化。',true);return;}
- voice.cancel();clearOptimizeUndo();const context=selectedJobId,epoch=++optimizeEpoch,original=$('prompt').value;
+ if(!queue?.jobs.some(j=>j.id===selectedJobId)){
+   if(!queue)return;
+   const number=Math.max(0,...queue.jobs.map(j=>j.number||0))+1,id=nextLocalId();
+   queue.jobs.unshift({id,captureRef:id,title:'局部改图 '+number,number,createdAt:Date.now(),state:'draft',tasks:[],prompt:$('prompt').value,count:1,hasSelection:Boolean(sourceImage)});
+   selectedJobId=id;queue.save();
+ }
+ voice.cancel();clearOptimizeUndo();const context=selectedJobId,optimizer=new OptimizerClient(),original=$('prompt').value;
  const images=[...(sourceImage?[{name:'选区.png',data:sourceImage}]:[]),...references.map((item,index)=>({name:item.name||`参考图${index+(sourceImage?2:1)}.png`,data:item.data}))];
  const target=['banana-2','banana-pro'].includes($('model').value)?'banana2':'generic_image';
- optimizing=true;refresh();
+ optimizers.set(context,optimizer);refresh();
  try{
   const result=await optimizer.optimize({text,images,target});
-  if(epoch!==optimizeEpoch||context!==selectedJobId)return;
+  if(optimizers.get(context)!==optimizer)return;
+  // The panel swaps shared form fields asynchronously. Only apply to the owning job.
+  const record=queue?.jobs.find(item=>item.id===context);
+  if(!record)return;
+  pendingOptimizations.set(context,{original,prompt:result.prompt,images:result.images||[],source:images.map(image=>image.data)});
+  if(context===selectedJobId){
+    while(busy && selectedJobId===context && pendingOptimizations.has(context))await new Promise(resolve=>setTimeout(resolve,80));
+    if(optimizers.get(context)===optimizer && selectedJobId===context)await applyPendingOptimization(record);
+  }
+ }catch(error){if(optimizers.get(context)===optimizer && !/已取消优化/.test(error.message||''))status(error.message||'优化失败。',true);}
+ finally{if(optimizers.get(context)===optimizer){optimizers.delete(context);refresh();}}
+}
+async function applyPendingOptimization(record){
+  const context=record.id, result=pendingOptimizations.get(context);
+  if(!result || selectedJobId!==context)return;
+  const original=result.original;
+  const inputs=[...(sourceImage?[sourceImage]:[]),...references.map(item=>item.data)];
+  if($('prompt').value!==original || inputs.length!==result.source.length || inputs.some((value,i)=>value!==result.source[i])){
+    status('原要求已变更，保留当前输入。可从影词历史复制优化结果。',true);
+    pendingOptimizations.delete(context);queue.save();return;
+  }
   const incoming=Array.isArray(result.images)?result.images:[];
   const capacity=sourceImage?5:6;
   if(references.length+incoming.length>capacity)throw new Error('回传图片超过 PS 数量限制；提示词和图片未更新，请减少参考图后再优化。');
   if(incoming.some(image=>typeof image?.data!=='string'||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(image.data)))throw new Error('回传图片格式无效或过大；提示词和图片未更新。');
+  pendingOptimizations.delete(context);
   lastPromptBeforeOptimize={context,text:original};applyingOptimizedPrompt=true;$('prompt').value=result.prompt||'';promptEditor.changed();applyingOptimizedPrompt=false;
   let added=0;for(const image of (Array.isArray(result.images)?result.images:[])){const data=typeof image?.data==='string'?image.data:'';if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(data))continue;references.push({name:String(image.name||`影词魔方图片${references.length+1}.png`).slice(0,150),data});added++;}
-  syncInputs();await saveCurrent();show('undo-optimize',true,'inline-block');undoOptimizeTimer=setTimeout(clearOptimizeUndo,10000);status(added?`已优化并回传，新增 ${added} 张参考图。现在可点击生成。`:'已优化并回传。现在可点击生成；可按 Ctrl+Z 撤销提示词。');
- }catch(error){if(epoch===optimizeEpoch&&!/已取消优化/.test(error.message||''))status(error.message||'优化失败。',true);}
- finally{if(epoch===optimizeEpoch){optimizing=false;refresh();}}
+  syncInputs();await saveCurrent();if(context!==selectedJobId)return;show('undo-optimize',true,'inline-block');undoOptimizeTimer=setTimeout(clearOptimizeUndo,10000);status(added?`已优化并回传，新增 ${added} 张参考图。现在可点击生成。`:'已优化并回传。现在可点击生成；可按 Ctrl+Z 撤销提示词。');
 }
 async function undoOptimization(){
  if(!lastPromptBeforeOptimize||lastPromptBeforeOptimize.context!==selectedJobId)return;
  const value=lastPromptBeforeOptimize.text;clearOptimizeUndo();applyingOptimizedPrompt=true;$('prompt').value=value;promptEditor.changed();applyingOptimizedPrompt=false;await saveCurrent();status('已恢复优化前的修改要求。');
 }
 async function saveCurrent(){const record=queue?.jobs.find(j=>j.id===selectedJobId);if(!record)return;record.prompt=$('prompt').value;record.model=$('model').value||record.model;record.quality=$('quality').value||'auto';record.ratio=$('output-size').value||'original';record.count=Number($('count').value)||1;record.hasSelection=Boolean(capture&&sourceImage);if(capture&&sourceImage){await snapshot(record.captureRef);record.captureWidth=capture.bounds.width;record.captureHeight=capture.bounds.height;}else await snapshotReferences(record.captureRef||record.id);queue.save();}
-async function newDraft(){voice.cancel();cancelOptimization();clearOptimizeUndo();await saveCurrent();const number=Math.max(0,...queue.jobs.map(j=>j.number||0))+1,id=nextLocalId();queue.jobs.unshift({id,captureRef:id,title:'局部改图 '+number,number,createdAt:Date.now(),state:'draft',tasks:[],prompt:'',count:1,hasSelection:false});selectedJobId=id;capture=null;sourceImage=null;references=[];$('prompt').value='';promptEditor?.resize();queue.save();show('selection-gate',true);navigatePage('edit');syncInputs();status('可读取选区做局部改图，也可直接上传图片或输入提示词生成。');}
+async function newDraft(){voice.cancel();clearOptimizeUndo();await saveCurrent();const number=Math.max(0,...queue.jobs.map(j=>j.number||0))+1,id=nextLocalId();queue.jobs.unshift({id,captureRef:id,title:'局部改图 '+number,number,createdAt:Date.now(),state:'draft',tasks:[],prompt:'',count:1,hasSelection:false});selectedJobId=id;capture=null;sourceImage=null;references=[];$('prompt').value='';promptEditor?.resize();queue.save();show('selection-gate',true);navigatePage('edit');syncInputs();status('可读取选区做局部改图，也可直接上传图片或输入提示词生成。');}
 const fs = storage.localFileSystem;
 let capture = null, reference = null, busy = false, busyEpoch = 0, busyTimer = null, selectionEpoch = 0, initialized = false;
 function busyTimeoutMs(){const override=typeof globalThis!=='undefined'?Number(globalThis.__lk888BusyTimeoutMs):NaN;return override>0?override:45000;}
@@ -147,6 +179,7 @@ function matchesTaskDocument(doc, region){
 }
 function saveJob() { if (job) localStorage.setItem('lk888-job', JSON.stringify(job)); else localStorage.removeItem('lk888-job'); }
 function refresh() {
+  optimizing=optimizers.has(selectedJobId);
   $('generate').disabled = busy || optimizing || activeSubmissions.has(selectedJobId) || queue?.jobs.find(j=>j.id===selectedJobId)?.state==='uncertain';
   $('generate').textContent = busy ? '正在准备…' : activeSubmissions.has(selectedJobId) ? ('已接单 '+(queue?.jobs.find(j=>j.id===selectedJobId)?.tasks?.length||0)+'/'+(queue?.jobs.find(j=>j.id===selectedJobId)?.count||1)+'…') : '生成';
   $('quality').disabled = busy; $('count').disabled = busy; $('output-size').disabled = busy;
@@ -421,7 +454,7 @@ async function generate(){voice.cancel();
   if(selectedJobId===id)status(record.error,true);
  });
 }
-async function openHistory(id){voice.cancel();if(selectedJobId!==id){cancelOptimization();clearOptimizeUndo();await saveCurrent();}const record=queue.jobs.find(j=>j.id===id);if(!record)return;record.closed=false;historyOpen=false;clearHistoryArmed=false;selectedJobId=id;tasksUI();try{capture=record.hasSelection===false?null:await restoreCapture(record.captureRef);}catch(_){capture=null;}sourceImage=capture?.sourceImage||null;references=capture?.references||[];if(record.hasSelection===false){try{references=await restoreReferences(record.captureRef||record.id);}catch(_){references=[];}}if(!sourceImage && capture){try{const folder=await fs.getDataFolder(),meta=JSON.parse(await(await folder.getEntry('selection.json')).read());if(meta.context.documentId===capture.context.documentId && JSON.stringify(meta.bounds)===JSON.stringify(capture.bounds))sourceImage=meta.sourceImage;}catch(_){}}$('prompt').value=record.prompt;promptEditor?.resize();$('model').value=record.model;$('quality').value=record.quality||'auto';$('output-size').value=record.ratio||'original';$('count').value=String(record.count||1);show('selection-gate',false);navigatePage('edit');syncInputs();status(sourceImage?'已恢复当时的选区输入。结果完成后点击图片添加图层。':record.hasSelection===false?'已恢复图片和提示词，可继续生成；结果可添加为完整图层。':'旧记录未保存输入缩略图；提示词和结果已恢复。');}
+async function openHistory(id){voice.cancel();if(selectedJobId!==id){clearOptimizeUndo();await saveCurrent();}const record=queue.jobs.find(j=>j.id===id);if(!record)return;record.closed=false;historyOpen=false;clearHistoryArmed=false;selectedJobId=id;tasksUI();try{capture=record.hasSelection===false?null:await restoreCapture(record.captureRef);}catch(_){capture=null;}sourceImage=capture?.sourceImage||null;references=capture?.references||[];if(record.hasSelection===false){try{references=await restoreReferences(record.captureRef||record.id);}catch(_){references=[];}}if(!sourceImage && capture){try{const folder=await fs.getDataFolder(),meta=JSON.parse(await(await folder.getEntry('selection.json')).read());if(meta.context.documentId===capture.context.documentId && JSON.stringify(meta.bounds)===JSON.stringify(capture.bounds))sourceImage=meta.sourceImage;}catch(_){}}$('prompt').value=record.prompt;promptEditor?.resize();$('model').value=record.model;$('quality').value=record.quality||'auto';$('output-size').value=record.ratio||'original';$('count').value=String(record.count||1);show('selection-gate',false);navigatePage('edit');syncInputs();status(sourceImage?'已恢复当时的选区输入。结果完成后点击图片添加图层。':record.hasSelection===false?'已恢复图片和提示词，可继续生成；结果可添加为完整图层。':'旧记录未保存输入缩略图；提示词和结果已恢复。');await applyPendingOptimization(record);}
 async function candidateAction(data){const record=queue.jobs.find(j=>j.id===data.jobId),task=record?.tasks.find(t=>t.id===data.taskId),result=task?.results[data.index];if(!result)throw new Error('结果不存在。');
  const {buffer,ext}=await download(result.source);
  if(data.type==='preview'){const folder=await fs.getTemporaryFolder(),file=await folder.createFile('preview-'+task.id+'-'+data.index+'.'+ext,{overwrite:true});await file.write(buffer,{format:storage.formats.binary});const error=await shell.openPath(file.nativePath);if(error)throw new Error(error);status('已在系统图片查看器打开原尺寸结果。');return;}
@@ -503,7 +536,7 @@ async function readSelection(aspectOverride, preserveCurrent = false) {
   // A completed task keeps its original capture for later result placement.
   // Continue in a fresh draft on the same editor, carrying all user inputs forward.
   const previousCapture=capture;
-  if(!preserveCurrent && queue?.jobs.find(j=>j.id===selectedJobId)?.tasks.length){
+  if(optimizers.has(selectedJobId) || (!preserveCurrent && queue?.jobs.find(j=>j.id===selectedJobId)?.tasks.length)){
     const keptPrompt=$('prompt').value,keptReferences=references.slice();
     await newDraft();
     if(epoch!==selectionEpoch)return;
@@ -539,7 +572,7 @@ function requestSelectionRead(){
 let checkingUpdate=false;
 async function reloadPanel(){
   if(checkingUpdate)return;
-  if(activeSubmissions.size||busy||optimizing){status('请等当前提交或编辑完成后再刷新。');return;}
+  if(activeSubmissions.size||busy||optimizers.size){status('请等当前提交或编辑完成后再刷新。');return;}
   checkingUpdate=true;
   try{
     status('正在检查局部改图更新…');
@@ -549,7 +582,7 @@ async function reloadPanel(){
       if(!result.version)throw new Error();
       notice=(result.updated?'已安装 ':'当前版本 ')+result.version;
     }catch{notice='在线检查未完成，已重载本地版。请确认局部改图助手已更新并联网。';}
-    if(activeSubmissions.size||busy||optimizing){status('当前操作结束后请再次刷新。');return;}
+    if(activeSubmissions.size||busy||optimizers.size){status('当前操作结束后请再次刷新。');return;}
     await withTimeout(Promise.resolve().then(()=>saveCurrent()),3000,'保存超时');
     if(selectedJobId)localStorage.setItem('lk888-reload-job-id',selectedJobId);
     if(typeof location==='undefined'||typeof location.reload!=='function'){status('请重启 Photoshop 加载当前版本。',true);return;}
