@@ -43,7 +43,7 @@ const client = {entities:Object.fromEntries([...allowed].map(name=>[name,entity(
 client.asServiceRole = client;
 export const createClientFromRequest = () => client;
 
-// A local-only digest, refreshed at launch and daily while the desktop server runs.
+// A local-only digest, refreshed every five days, including across restarts.
 // Never persist raw prompts, comments, file names or project identifiers here.
 export async function refreshFeedbackSummary() {
   const { feedbackSummary } = await import('../shared/prompt-feedback.mjs');
@@ -61,8 +61,38 @@ export async function refreshFeedbackSummary() {
   return report;
 }
 
+const reviewPeriod = 5 * 24 * 60 * 60 * 1000;
+
+export async function reviewDelay(now = Date.now()) {
+  const file = path.join(dataDir, 'feedback-summary.json');
+  try {
+    const report = JSON.parse(await fs.readFile(file, 'utf8'));
+    const last = Date.parse(report.generated_at || report.started_at);
+    if (!Number.isFinite(last)) return 0;
+    return Math.max(0, Math.min(reviewPeriod, last + reviewPeriod - now));
+  } catch (error) {
+    if (error instanceof SyntaxError) return 0;
+    if (error.code !== 'ENOENT') throw error;
+    await fs.mkdir(dataDir, {recursive:true});
+    await fs.writeFile(file, JSON.stringify({ started_at:new Date(now).toISOString(), generated_at:null }), {mode:0o600,flag:'wx'});
+    return reviewPeriod;
+  }
+}
+
 if (!process.env.NODE_TEST_CONTEXT) {
-  const review = () => refreshFeedbackSummary().catch(() => console.warn('本机反馈概览暂时无法更新'));
+  async function review() {
+    let delay;
+    try {
+      delay = await reviewDelay();
+      if (!delay) {
+        await refreshFeedbackSummary();
+        delay = reviewPeriod;
+      }
+    } catch {
+      console.warn('本机反馈概览暂时无法更新');
+      delay = 60 * 60 * 1000;
+    }
+    setTimeout(review, delay).unref();
+  }
   review();
-  setInterval(review, 24 * 60 * 60 * 1000).unref();
 }
