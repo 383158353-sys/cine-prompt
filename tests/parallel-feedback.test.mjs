@@ -49,6 +49,15 @@ test('switching the plugin document while optimizing keeps the background result
   assert.equal(field.value,'A result');
 });
 
+test('digest waits five days across launches and catches up once overdue',async ()=>{
+  const {reviewDelay}=await import('../server/local-client.mjs');
+  const day=86400000, start=Date.UTC(2026,11,29);
+  assert.equal(await reviewDelay(start),5*day);
+  assert.equal(await reviewDelay(start+4*day),day);
+  assert.equal(await reviewDelay(start+5*day),0);
+  assert.equal(await reviewDelay(start+8*day),0);
+});
+
 test('local digest tracks real votes without any project content',async ()=>{
   const dataDir=localDir;
   const {entity,refreshFeedbackSummary}=await import('../server/local-client.mjs');
