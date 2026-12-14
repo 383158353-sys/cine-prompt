@@ -1,5 +1,5 @@
+import { copyDraft, useTaskRun, usePromptHistory, restoreHistory } from '@/lib/promptHistory';
 import React, { useState, useRef, useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { GROUPS, STYLES, TARGETS, PLACEHOLDERS } from '@/lib/directions';
@@ -58,55 +58,40 @@ function fileDataUrl(file) {
   return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('新增图片读取失败'));reader.readAsDataURL(file);});
 }
 
-export default function PromptEnhancer({ onSaved, compact = false, active = true, bridgeEnabled = true, onTaskStatus }) {
-  const location = useLocation();
-  const navigate = useNavigate();
-  // PS「优化」用 /?bridge= 整页打开。首帧就要是逻辑修复，不能等会话接口，
-  // 否则默认「角色」会先画出来；loadURL 重载和已打开窗口换会话都读这个地址。
-  const bridgeIdFromUrl = bridgeEnabled ? bridgeIdFromSearch(location.search) : '';
-  const [group, setGroup] = useState(() => initialEnhanceGroup(bridgeEnabled ? location.search : ''));
-  const [viewpointSubject, setViewpointSubject] = useState('character');
-  const [direction, setDirection] = useState('character_default');
-  const [model, setModel] = useState('automatic');
+export default function PromptEnhancer({ onSaved, compact = false, active = true, taskSearch = '', seed = null, onFork = undefined, onTaskStatus }) {
+  // A tab owns one immutable launch request, independent of later URL changes.
+  const location = {search:taskSearch};
+  const bridgeIdFromUrl = bridgeIdFromSearch(taskSearch);
+  const [group, setGroup] = useState(() => initialEnhanceGroup(taskSearch, seed?.group));
+  const [viewpointSubject, setViewpointSubject] = useState(seed?.subject ?? 'character');
+  const [direction, setDirection] = useState(seed?.direction ?? 'character_default');
+  const [model, setModel] = useState(seed?.model ?? 'automatic');
   const chatModelItems = useChatModelItems();
-  const [targetKey, setTargetKey] = useState('imagine2');
-  const [rawInput, setRawInput] = useState('');
-  const [images, setImages] = useState([]);
+  const [targetKey, setTargetKey] = useState(seed?.target ?? 'imagine2');
+  const [rawInput, setRawInput] = useState(seed?.text ?? '');
+  const [images, setImages] = useState(seed?.images ?? []);
   const [dragOver, setDragOver] = useState(false);
   const [annotateIdx, setAnnotateIdx] = useState(null);
-  const [customDirs, setCustomDirs] = useState([]);
+  const [customDirs, setCustomDirs] = useState(seed?.customDirs ?? []);
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [viewingDirId, setViewingDirId] = useState(null);
   const [showAnnotator, setShowAnnotator] = useState(false);
-  const [mode, setMode] = useState('enhance');
+  const [mode, setMode] = useState(seed?.mode ?? 'enhance');
   const [videoMode, setVideoMode] = useState('single');
   const [loading, setLoading] = useState(false);
+  const saveHistory = usePromptHistory();
   const [result, setResult] = useState(null);
-  const [rated, setRated] = useState(false);
-  const [selectedStyles, setSelectedStyles] = useState([]);
-  const [selectedCharacterPalette, setSelectedCharacterPalette] = useState(null);
-  const [selectedEnvironmentPalette, setSelectedEnvironmentPalette] = useState(null);
+  const [selectedStyles, setSelectedStyles] = useState(seed?.selectedStyles ?? []);
+  const [selectedCharacterPalette, setSelectedCharacterPalette] = useState(seed?.selectedCharacterPalette ?? null);
+  const [selectedEnvironmentPalette, setSelectedEnvironmentPalette] = useState(seed?.selectedEnvironmentPalette ?? null);
   const selectPalette = (palette, scope) => {
     (scope === 'character' ? setSelectedCharacterPalette : setSelectedEnvironmentPalette)(palette);
   };
 
-  const [projectStyleId, setProjectStyleId] = useState('');
+  const [projectStyleId, setProjectStyleId] = useState(seed?.projectStyleId ?? '');
   const [bridgeSessionId,setBridgeSessionId]=useState('');
   const [bridgeOriginalCount,setBridgeOriginalCount]=useState(0);
   const [bridgeCompleted,setBridgeCompleted]=useState(false);
-  const landedBridgeIdRef = useRef(bridgeIdFromUrl);
-  if (landedBridgeIdRef.current !== bridgeIdFromUrl) {
-    landedBridgeIdRef.current = bridgeIdFromUrl;
-    if (bridgeIdFromUrl) {
-      setGroup('repair');
-      setMode('enhance');
-      setBridgeSessionId('');
-      setBridgeOriginalCount(0);
-      setBridgeCompleted(false);
-      setRawInput('');
-      setImages([]);
-    }
-  }
   const [showStyleLib, setShowStyleLib] = useState(false);
   const fileInput = useRef(null);
   const cancelRef = useRef(false);
@@ -123,10 +108,9 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
   useEffect(() => { loadCustom(); }, []);
 
   // 从历史记录恢复编辑上下文。有 PS 联动时不能恢复，否则异步结果会把分组改回角色/环境/视角/镜头。
-  const [restoreCtx, setRestoreCtx] = useState(null);
+  const [restoreCtx, setRestoreCtx] = useState(seed?.context || null);
   const [restoreKey, setRestoreKey] = useState(0);
   useEffect(() => {
-    if(!bridgeEnabled)return;
     const params = new URLSearchParams(location.search);
     if (bridgeIdFromSearch(location.search)) return;
     const rid = params.get('restore');
@@ -134,7 +118,11 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
     let cancelled = false;
     base44.entities.Prompt.get(rid).then((p) => {
       if (cancelled || !p?.context) return;
-      const ctx = p.context;
+      const ctx = restoreHistory(p);
+      setMode('enhance');
+      setImages((ctx.file_urls || []).map(url => ({file:null, preview:url, url})));
+      setRawInput(ctx.raw_input || ctx.context || ctx.desc || '');
+      setResult(null);
       setRestoreCtx(ctx);
       if (ctx.mode === 'enhance' || ctx.mode === 'style_swap') {
         setMode('enhance');
@@ -159,32 +147,41 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
         if (ctx.videoMode) setVideoMode(ctx.videoMode);
       } else if (ctx.mode === 'repair') {
         setGroup('repair');
+        if (ctx.model) setModel(ctx.model);
       }
       setRestoreKey((k) => k + 1);
-      navigate('/', { replace: true });
+
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [location.search, bridgeEnabled, navigate]);
+  }, [location.search]);
 
   useEffect(()=>{
-    if(!bridgeEnabled)return;
     const id=bridgeIdFromSearch(location.search);
     if(!id)return;
     const controller=new AbortController();
     let cancelled=false;
-    fetch(`/api/local/bridge-session?id=${encodeURIComponent(id)}`,{signal:controller.signal}).then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.error);return data;}).then(session=>{
-      if(cancelled || bridgeIdFromSearch(window.location.search)!==id)return;
+    fetch(`/api/local/bridge-session?id=${encodeURIComponent(id)}`,{signal:controller.signal}).then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.error);return data;}).then(async session=>{
+      if(cancelled || session.id !== id)return;
+      const originals = await Promise.all((session.images || []).map(async image => {
+        const response = await fetch(image.url,{signal:controller.signal});
+        if (!response.ok) throw new Error('PS 参考图读取失败');
+        const blob = await response.blob();
+        const backup = new File([blob], image.name || 'image.png', {type:blob.type});
+        return {file:null, preview:URL.createObjectURL(backup), url:image.url, backup, bridgeOriginal:true, name:image.name};
+      }));
+      if (cancelled) { originals.forEach(image=>URL.revokeObjectURL(image.preview)); return; }
+      setRestoreCtx(null);
       setBridgeSessionId(session.id);setBridgeOriginalCount(session.originalImageCount || 0);setBridgeCompleted(false);
       setMode('enhance');
       setGroup('repair');
       setRawInput(session.text || '');
-      setImages((session.images || []).map(image=>({file:null,preview:image.url,url:image.url,bridgeOriginal:true,name:image.name})));
+      setImages(originals);
     }).catch(error=>{
       if(cancelled || error?.name==='AbortError')return;
       toast({title:'PS 联动读取失败',description:error.message,variant:'destructive'});
     });
     return ()=>{cancelled=true;controller.abort();};
-  },[location.search,bridgeEnabled]);
+  },[location.search]);
 
   // 合并内置 + 自定义方向
   const builtInStyles = STYLES[group] || [];
@@ -245,16 +242,33 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
     setAnnotateIdx(null);
   };
 
+  const forkDraft = draft => onFork?.({
+    mode, group, subject:viewpointSubject, direction, model, target:targetKey,
+    selectedStyles, selectedCharacterPalette, selectedEnvironmentPalette, projectStyleId, customDirs,
+    ...draft
+  });
+
+  const forkVersion = (run = false) => {
+    const draft = copyDraft(images, result, {model, raw_input:rawInput, _run: run ? 'PromptEnhancer' : null});
+    forkDraft?.({...draft, text:rawInput, model});
+    if (run && result?._history) {
+      const prior = result._history;
+      setRawInput(prior.context?.raw_input || '');
+      if (prior._images) setImages(prior._images.map(image =>
+        image.file || image.backup ? {...image,preview:URL.createObjectURL(image.file || image.backup)} : image
+      ));
+    }
+  };
   const handleEnhance = async () => {
     // 优化中再次点击 = 取消
     if (loading) { cancelRef.current = true; onTaskStatus?.('idle'); return; }
     const hasStyleSwap = selectedStyles.length > 0 && group === 'character' && images.length > 0;
     if (!rawInput.trim() && !hasStyleSwap && images.length === 0) return;
     cancelRef.current = false;
+    if (result && onFork && (!bridgeSessionId || bridgeCompleted)) return forkVersion(true);
     setLoading(true);
     onTaskStatus?.('running');
     setResult(null);
-    setRated(false);
     try {
       let bridgeAddedImages = [];
       const fileUrls = images.length ? await resolveOrderedImageUrls(images, {
@@ -310,28 +324,25 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
       if (!data || data.error || !data.enhanced_prompt) {
         throw new Error(data?.error || '优化失败，请稍后重试');
       }
-      // 自动存入历史记录（rating 3，不污染 few-shot 学习样本，仅"认可"才升级为范例）
-      let savedId = null;
+      let historyRecord = null;
       try {
-        const saved = await base44.entities.Prompt.create({
+        historyRecord = await saveHistory({
           title: data.title,
           raw_input: rawInput,
           content: data.enhanced_prompt,
           content_zh: data.enhanced_prompt_zh || '',
           category: data.category || '综合提示',
           direction: data.direction || selected.key,
-          rating: 3,
           tags: data.tags || [],
           context: { mode: useStyleSwap ? 'style_swap' : 'enhance', group, direction: selected.key, model, target: targetKey, raw_input: rawInput, file_urls: bridgeSessionId ? undefined : fileUrls, image_count:bridgeSessionId ? fileUrls?.length || 0 : undefined, style_names: selectedStyles.map((s) => s.name), project_style_id: projectStyleId || undefined, color_palette_id: selectedPalette?.id, color_palette_name: selectedPalette?.name }
-        });
-        savedId = saved.id;
+        }, images, restoreCtx);
         onSaved?.();
       } catch {
         // 历史保存失败不阻断主流程
       }
       if (cancelRef.current) return; // 已取消，不显示结果
       const finalPrompt = buildFinalPrompt(data);
-      setResult({ ...data, _savedId: savedId, _fileUrls: fileUrls, final_prompt: finalPrompt.en, final_prompt_zh: finalPrompt.zh });
+      setResult({ ...data, _history: historyRecord, _fileUrls: fileUrls, final_prompt: finalPrompt.en, final_prompt_zh: finalPrompt.zh });
       onTaskStatus?.('done');
       if(bridgeSessionId && !bridgeCompleted){
         const response=await fetch('/api/local/bridge-session/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:bridgeSessionId,prompt:finalPrompt.zh || data.enhanced_prompt_zh || finalPrompt.en || data.enhanced_prompt,prompt_en:finalPrompt.en || data.enhanced_prompt || '',prompt_zh:finalPrompt.zh || data.enhanced_prompt_zh || '',images:bridgeAddedImages})});
@@ -341,6 +352,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
       try {
         const copyText = (finalPrompt.zh || data.enhanced_prompt_zh || '');
         if (!copyText.trim()) throw new Error('未返回中文提示词');
+        if (!visibleTask.current) return;
         await navigator.clipboard.writeText(copyText.trim());
         toast({ title: '已自动复制中文提示词' });
       } catch {
@@ -355,36 +367,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
       setLoading(false);
     }
   };
-
-  const handleRate = async (good) => {
-    if (!result || rated) return;
-    try {
-      if (result._savedId) {
-        await base44.entities.Prompt.update(result._savedId, { rating: good ? 5 : 1 });
-      } else {
-        await base44.entities.Prompt.create({
-          title: result.title,
-          raw_input: rawInput,
-          content: result.enhanced_prompt,
-          content_zh: result.enhanced_prompt_zh || '',
-          category: result.category || '综合提示',
-          direction: result.direction || selected.key,
-          rating: good ? 5 : 1,
-          tags: result.tags,
-          context: { mode: 'enhance', group, direction: selected.key, model, target: targetKey, raw_input: rawInput, file_urls: result._fileUrls || null }
-        });
-      }
-      setRated(true);
-      if (good) {
-        toast({ title: '已认可并存为学习范例', description: '系统会参考你的偏好持续优化' });
-        onSaved?.();
-      } else {
-        toast({ title: '已记录反馈' });
-      }
-    } catch (e) {
-      toast({ title: '保存失败', description: e.message, variant: 'destructive' });
-    }
-  };
+  const visibleTask = useTaskRun(active, restoreCtx, 'PromptEnhancer', handleEnhance);
 
   // ===== 反推模式 =====
   if (mode === 'reverse') {
@@ -395,7 +378,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
           <button onClick={() => setMode('enhance')} className="flex-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-all bg-muted/50 text-muted-foreground hover:bg-muted">增强</button>
           <button className="flex-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-all bg-foreground text-background">反推</button>
         </div>
-        <ReversePrompt key={restoreKey} onSaved={onSaved} initialContext={restoreCtx} active={active} onTaskStatus={onTaskStatus} />
+        <ReversePrompt key={restoreKey} onSaved={onSaved} initialContext={restoreCtx} onFork={forkDraft} active={active} onTaskStatus={onTaskStatus} />
       </div>
     );
   }
@@ -503,7 +486,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
       })()}
 
       {isVideo && videoMode === 'single' ? (
-        <VideoDirector key={restoreKey} onSaved={onSaved} initialContext={restoreCtx} sharedStyles={selectedStyles} projectStyle={selectedProjectStyle} active={active} onTaskStatus={onTaskStatus} />
+        <VideoDirector key={restoreKey} onSaved={onSaved} initialContext={restoreCtx} onFork={forkDraft} sharedStyles={selectedStyles} projectStyle={selectedProjectStyle} active={active} onTaskStatus={onTaskStatus} />
       ) : isVideo && videoMode === 'batch' ? (
         <BatchStoryboard sharedStyles={selectedStyles} projectStyle={selectedProjectStyle} />
       ) : isViewpoint ? (
@@ -511,7 +494,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
           sharedSubject={viewpointSubject} active={active} onTaskStatus={onTaskStatus}
           key={restoreKey}
           onSaved={onSaved}
-          initialContext={restoreCtx}
+          initialContext={restoreCtx} onFork={forkDraft}
           sharedImages={images}
           onSharedImagesChange={setImages}
           sharedContext={rawInput}
@@ -530,7 +513,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
           key={`${restoreKey}:${bridgeIdFromUrl}`}
           active={active} onTaskStatus={onTaskStatus}
           onSaved={onSaved}
-          initialContext={restoreCtx}
+          initialContext={restoreCtx} onFork={forkDraft}
           sharedImages={images}
           onSharedImagesChange={setImages}
           sharedContext={rawInput}
@@ -669,6 +652,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
       />
 
       {/* 增强按钮（优化中可点击取消） */}
+      {onFork && <button type="button" onClick={() => forkVersion()} className="self-end text-xs text-muted-foreground hover:text-foreground py-1">另开修改 ↗</button>}
       <Button
         onClick={handleEnhance}
         disabled={!loading && !rawInput.trim() && images.length === 0 && !(selectedStyles.length > 0 && group === 'character' && images.length > 0)}
@@ -689,7 +673,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
 
       {result && (
         <ResultBoundary onRetry={() => setResult(null)}>
-          <PromptOutput result={result} rawInput={rawInput} onRate={handleRate} rated={rated} />
+          <PromptOutput result={result} rawInput={rawInput} />
         </ResultBoundary>
       )}
 

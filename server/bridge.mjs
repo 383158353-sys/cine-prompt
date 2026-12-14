@@ -16,10 +16,11 @@ const DATA_URL = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/;
 const EXTENSIONS = {png:'.png',jpeg:'.jpg',webp:'.webp'};
 const sessions = new Map();
 let eventSequence = 0;
-let latestEvent = null;
+const events = [];
 
 function publish(session) {
-  latestEvent = { sequence: ++eventSequence, sessionId: session.id, state: session.state };
+  events.push({ sequence: ++eventSequence, sessionId: session.id, state: session.state });
+  if (events.length > 256) events.shift();
 }
 
 function expireSession(session) {
@@ -33,9 +34,8 @@ function expireSession(session) {
 }
 
 export function bridgeActivity(after = 0) {
-  return latestEvent && latestEvent.sequence > Number(after || 0)
-    ? latestEvent
-    : { sequence: eventSequence };
+  return events.find(event => event.sequence > Number(after || 0) &&
+    (event.state !== 'waiting' || sessions.get(event.sessionId)?.state === 'waiting')) || { sequence: eventSequence };
 }
 
 export function getBridgeSession(id) {

@@ -1,3 +1,5 @@
+import PromptFeedback from '@/components/PromptFeedback';
+import { copyDraft, useTaskRun, usePromptHistory } from '@/lib/promptHistory';
 import { projectStylePayload } from '../../shared/project-styles.mjs';
 import React, { useState, useRef, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
@@ -45,7 +47,7 @@ const PLACEHOLDERS = {
   scene: '描述你的场景（如：雨后夜晚的赛博朋克街道，霓虹灯反射在湿地面…）'
 };
 
-export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext, sharedImages, onSharedImagesChange, sharedContext, onSharedContextChange, sharedModel, onSharedModelChange, sharedStyles = [], projectStyle, selectedCharacterPalette, selectedEnvironmentPalette, onSelectedCharacterPaletteChange = (_value) => {}, onSelectedEnvironmentPaletteChange = (_value) => {}, active = true, onTaskStatus }) {
+export default function ViewpointPrompt({ onFork = undefined, sharedSubject, onSaved, initialContext, sharedImages, onSharedImagesChange, sharedContext, onSharedContextChange, sharedModel, onSharedModelChange, sharedStyles = [], projectStyle, selectedCharacterPalette, selectedEnvironmentPalette, onSelectedCharacterPaletteChange = (_value) => {}, onSelectedEnvironmentPaletteChange = (_value) => {}, active = true, onTaskStatus }) {
   const subject = sharedSubject ?? initialContext?.subject ?? 'character';
   const previousSubject = useRef(subject);
   const [viewType, setViewType] = useState(initialContext?.viewType || 'multi_view');
@@ -66,6 +68,7 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
   const setModel = onSharedModelChange ?? setLocalModel;
   const [targetKey, setTargetKey] = useState(initialContext?.target || 'imagine2');
   const [loading, setLoading] = useState(false);
+  const saveHistory = usePromptHistory();
   const [result, setResult] = useState(null);
   const [multiLoading, setMultiLoading] = useState(false);
   const [multiResult, setMultiResult] = useState(null);
@@ -120,8 +123,20 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
 
   const uploadImages = () => resolveOrderedImageUrls(images, { compressImages, uploadFile: base44.integrations.Core.UploadFile });
 
+  const forkVersion = (run = false) => {
+    const draft = copyDraft(images, result, {model, desc,viewType,viewCustom,subject,target:targetKey, _run: run ? (isMultiView ? 'MultiView' : 'ViewpointPrompt') : null});
+    onFork?.({...draft, text:desc, model});
+    if (run && result?._history) {
+      const prior = result._history;
+      setDesc(prior.context?.desc || '');
+      if (prior._images) setImages(prior._images.map(image =>
+        image.file || image.backup ? {...image,preview:URL.createObjectURL(image.file || image.backup)} : image
+      ));
+    }
+  };
   const handleGenerate = async () => {
     if (!desc.trim() && images.length === 0) return;
+    if (result && onFork) return forkVersion(true);
     setLoading(true);
     onTaskStatus?.('running');
     setResult(null);
@@ -139,25 +154,26 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
       });
       const data = res.data;
       // 自动存入提示词库（含用户原始输入）
+      let historyRecord = null;
       try {
-        await base44.entities.Prompt.create({
+        historyRecord = await saveHistory({
           title: data.title || desc.slice(0, 20),
           raw_input: desc,
           content: data.enhanced_prompt,
           content_zh: data.enhanced_prompt_zh || '',
           category: data.category || (subject === 'character' ? '角色表演' : '场景构图'),
           direction: `sheet_${viewType}`,
-          rating: 3,
           tags: data.tags || [],
           context: { mode: 'viewpoint', subject, viewType, viewCustom, desc, model, target: targetKey, file_urls: fileUrls, color_palette_id: selectedPalette?.id, color_palette_name: selectedPalette?.name }
-        });
+        }, images, initialContext);
         onSaved?.();
       } catch {}
-      setResult(data);
+      setResult({ ...data, _history: historyRecord });
       onTaskStatus?.('done');
       try {
         const copyText = [data.enhanced_prompt_zh || '', data.negative_prompt_zh ? `负向提示词：${data.negative_prompt_zh}` : ''].filter(Boolean).join('\n\n');
         if (!copyText.trim()) throw new Error('未返回中文提示词');
+        if (!visibleTask.current) return;
         await navigator.clipboard.writeText(copyText.trim());
         toast({ title: '已自动复制中文提示词' });
       } catch {
@@ -171,6 +187,7 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
       setLoading(false);
     }
   };
+  const visibleTask = useTaskRun(active, initialContext, 'ViewpointPrompt', handleGenerate);
 
   const handleCopy = (text, which) => {
     if (!text) return;
@@ -186,6 +203,7 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
       toast({ title: '一键多视角需要先上传参考图', variant: 'destructive' });
       return;
     }
+    if (multiResult && onFork) return forkVersion(true);
     setMultiLoading(true);
     onTaskStatus?.('running');
     setMultiResult(null);
@@ -217,6 +235,7 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
       setMultiLoading(false);
     }
   };
+  useTaskRun(active, initialContext, 'MultiView', handleMultiView);
 
   return (
     <div className="flex flex-col gap-4">
@@ -282,6 +301,7 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
         <IconPicker label="喂给" items={TARGETS} value={targetKey} onChange={setTargetKey} />
       </div>
 
+      {onFork && <button type="button" onClick={() => forkVersion()} className="self-end text-xs text-muted-foreground hover:text-foreground py-1">另开修改 ↗</button>}
       <Button
         onClick={isMultiView ? handleMultiView : handleGenerate}
         disabled={isMultiView ? (multiLoading || images.length === 0) : (loading || (!desc.trim() && images.length === 0))}
@@ -297,6 +317,7 @@ export default function ViewpointPrompt({ sharedSubject, onSaved, initialContext
       {!isMultiView && result && (
         <div className="rounded-xl border border-border/60 bg-card p-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
           <h3 className="text-sm font-semibold mb-2">{result.title}</h3>
+          <PromptFeedback record={result._history} />
           <div className="flex flex-wrap gap-1.5 mb-3">
             {Array.isArray(result.tags) && result.tags.map((t, i) => (
               <span key={i} className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">{t}</span>

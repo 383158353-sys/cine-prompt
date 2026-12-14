@@ -42,3 +42,27 @@ export function entity(name) {
 const client = {entities:Object.fromEntries([...allowed].map(name=>[name,entity(name)])), integrations:{Core:{InvokeLLM,GenerateImage}}, auth:{me:async()=>localUser}};
 client.asServiceRole = client;
 export const createClientFromRequest = () => client;
+
+// A local-only digest, refreshed at launch and daily while the desktop server runs.
+// Never persist raw prompts, comments, file names or project identifiers here.
+export async function refreshFeedbackSummary() {
+  const { feedbackSummary } = await import('../shared/prompt-feedback.mjs');
+  const rows = await entity('Prompt').list('-updated_date', Number.MAX_SAFE_INTEGER);
+  const relevant = rows.filter(row => row.feedback_at || row.parent_prompt_id);
+  const report = { generated_at: new Date().toISOString(), ...feedbackSummary(relevant) };
+  const output = path.join(dataDir, 'feedback-summary.json');
+  const tmp = output + '.' + randomUUID() + '.tmp';
+  try {
+    await fs.writeFile(tmp, JSON.stringify(report), {mode:0o600});
+    await fs.rename(tmp,output);
+  } finally {
+    await fs.rm(tmp,{force:true});
+  }
+  return report;
+}
+
+if (!process.env.NODE_TEST_CONTEXT) {
+  const review = () => refreshFeedbackSummary().catch(() => console.warn('本机反馈概览暂时无法更新'));
+  review();
+  setInterval(review, 24 * 60 * 60 * 1000).unref();
+}

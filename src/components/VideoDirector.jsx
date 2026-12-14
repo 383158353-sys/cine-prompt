@@ -1,3 +1,4 @@
+import { copyDraft, useTaskRun, usePromptHistory } from '@/lib/promptHistory';
 import { projectStylePayload } from '../../shared/project-styles.mjs';
 import React, { useState, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
@@ -24,14 +25,15 @@ function extractError(e) {
   return e?.message || '未知错误';
 }
 
-export default function VideoDirector({ onSaved, initialContext, sharedStyles = [], projectStyle, active = true, onTaskStatus }) {
+export default function VideoDirector({ onFork = undefined, onSaved, initialContext, sharedStyles = [], projectStyle, active = true, onTaskStatus }) {
   const [rawInput, setRawInput] = useState(initialContext?.raw_input || '');
   const [targetModel, setTargetModel] = useState(initialContext?.targetModel || 'auto');
   const [model, setModel] = useState(initialContext?.model || 'automatic');
   const chatModelItems = useChatModelItems();
-  const [images, setImages] = useState(() => initialContext?.file_urls?.map((url) => ({ file: null, preview: url, url })) || []);
+  const [images, setImages] = useState(() => initialContext?._images || initialContext?.file_urls?.map((url) => ({ file: null, preview: url, url })) || []);
   const [dragOver, setDragOver] = useState(false);
   const [loading, setLoading] = useState(false);
+  const saveHistory = usePromptHistory();
   const [result, setResult] = useState(null);
   const [optimizeDialogue, setOptimizeDialogue] = useState(initialContext?.optimizeDialogue || false);
   const fileInput = useRef(null);
@@ -58,8 +60,20 @@ export default function VideoDirector({ onSaved, initialContext, sharedStyles = 
     setAnnotateIdx(null);
   };
 
+  const forkVersion = (run = false) => {
+    const draft = copyDraft(images, result, {model, raw_input:rawInput,targetModel,optimizeDialogue, _run: run ? 'VideoDirector' : null});
+    onFork?.({...draft, text:rawInput, model});
+    if (run && result?._history) {
+      const prior = result._history;
+      setRawInput(prior.context?.raw_input || '');
+      if (prior._images) setImages(prior._images.map(image =>
+        image.file || image.backup ? {...image,preview:URL.createObjectURL(image.file || image.backup)} : image
+      ));
+    }
+  };
   const handleEnhance = async () => {
     if (!rawInput.trim() && images.length === 0) return;
+    if (result && onFork) return forkVersion(true);
     setLoading(true);
     onTaskStatus?.('running');
     setResult(null);
@@ -79,24 +93,25 @@ export default function VideoDirector({ onSaved, initialContext, sharedStyles = 
       const data = res.data;
       if (!data || data.error) throw new Error(data?.error || '增强失败');
       // 自动存入提示词库（含用户原始输入）
+      let historyRecord = null;
       try {
-        await base44.entities.Prompt.create({
+        historyRecord = await saveHistory({
           title: data.title || rawInput.slice(0, 20),
           raw_input: rawInput,
           content: data.enhanced_prompt,
           content_zh: data.enhanced_prompt_zh || '',
           category: data.category || '镜头运镜',
           direction: 'video_director',
-          rating: 3,
           tags: data.tags || [],
           context: { mode: 'video', videoMode: 'single', raw_input: rawInput, model, targetModel, optimizeDialogue, file_urls: fileUrls }
-        });
+        }, images, initialContext);
         onSaved?.();
       } catch {}
-      setResult(data);
+      setResult({ ...data, _history: historyRecord });
       onTaskStatus?.('done');
       try {
         if (!data.enhanced_prompt_zh) throw new Error('未返回中文提示词');
+        if (!visibleTask.current) return;
         await navigator.clipboard.writeText(data.enhanced_prompt_zh);
         toast({ title: '已自动复制中文提示词' });
       } catch {}
@@ -107,6 +122,7 @@ export default function VideoDirector({ onSaved, initialContext, sharedStyles = 
       setLoading(false);
     }
   };
+  const visibleTask = useTaskRun(active, initialContext, 'VideoDirector', handleEnhance);
 
   return (
     <div className="flex flex-col gap-4">
@@ -177,6 +193,7 @@ export default function VideoDirector({ onSaved, initialContext, sharedStyles = 
         <span>优化台词{optimizeDialogue ? '（优化为更自然表达）' : '（保留原始台词）'}</span>
       </label>
 
+      {onFork && <button type="button" onClick={() => forkVersion()} className="self-end text-xs text-muted-foreground hover:text-foreground py-1">另开修改 ↗</button>}
       <Button onClick={handleEnhance} disabled={loading || (!rawInput.trim() && images.length === 0)}
         className="w-full bg-foreground text-background hover:bg-foreground/90 h-10">
         {loading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />导演增强中…</>

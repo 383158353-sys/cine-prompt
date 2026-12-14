@@ -1,3 +1,4 @@
+import PromptFeedback from '@/components/PromptFeedback';
 import React, { useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { useNavigate } from 'react-router-dom';
@@ -61,7 +62,7 @@ export default function PromptCard({ prompt, onChanged }) {
     >
       <div className="flex items-start justify-between gap-2 mb-2">
         <h3 className="font-medium text-sm leading-snug line-clamp-2 flex-1">{prompt.title}</h3>
-        <button onClick={handleFavorite} className="shrink-0 mt-0.5">
+        <button aria-label={prompt.is_favorite ? "取消收藏" : "收藏"} onClick={handleFavorite} className="shrink-0 mt-0.5">
           <Star
             className={`w-4 h-4 transition-colors ${
               prompt.is_favorite ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/40 hover:text-amber-400'
@@ -107,6 +108,7 @@ export default function PromptCard({ prompt, onChanged }) {
         </div>
       )}
 
+      <PromptFeedback record={prompt} />
       <div className="flex gap-1 mt-3 pt-2 border-t border-border/30">
         <button
           onClick={handleCopy}

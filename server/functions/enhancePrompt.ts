@@ -1,3 +1,4 @@
+import { feedbackInstruction } from '../shared/prompt-feedback.mjs';
 import { createClientFromRequest } from './local-client.mjs';
 import { buildProjectStyleInstruction } from '../shared/project-styles.mjs';
 import { applyColorPaletteToPrompt, buildColorPaletteInstruction, normalizeColorPalette } from '../shared/color-palettes.mjs';
@@ -1165,23 +1166,12 @@ export default async function(req) {
       imageInstruction = `\n\n用户上传了一张参考图。请先分析参考图的：主体、构图、景别、光影、色调、材质、风格流派等视觉特征。无论整体优化还是局部修改，都必须最大程度还原并保留原本参考图的质感、材质与细节，保持内容严格一致性——除用户明确要求改动的部分外，其余内容严格保持不变，不得擅自改变参考图中的主体、构图、色调与材质。若参考图上有手绘标注（红色圆圈、箭头或文字说明），这些标注指明了用户想要修改的具体部位或元素——请将标注区域作为局部修改目标，只改动标注处，保持其余部分完全不变，并参照标注文字理解用户的修改意图。`;
     }
 
-    // 自我提升：拉取该方向下用户认可的优质范例作为 few-shot 学习样本
-    let examplesText = '';
+    // Only bounded, predefined checks are reused across projects.
+    let checks = '';
     try {
-      const examples = await base44.asServiceRole.entities.Prompt.filter(
-        { rating: { $gte: 4 }, direction: directionKey },
-        '-updated_date',
-        3
-      );
-      if (examples && examples.length > 0) {
-        const blocks = examples.map((ex, i) =>
-          `范例${i + 1}\n输入：${ex.raw_input}\n优化输出：${ex.content}`
-        ).join('\n\n');
-        examplesText = `\n\n以下是该用户过往认可的优秀优化范例，请参考其风格、详略与结构偏好来优化本次输入（模仿而非照抄）：\n${blocks}\n`;
-      }
-    } catch (e) {
-      // 范例拉取失败不阻断主流程
-    }
+      const rows = await base44.asServiceRole.entities.Prompt.list('-updated_date', 500);
+      checks = feedbackInstruction(rows, body);
+    } catch { /* Feedback must never block a generation. */ }
 
     // 模型选择：用户可指定 Gemini / GPT / Claude
     const modelRaw = (body.model || '').toString();
@@ -1311,6 +1301,7 @@ export default async function(req) {
         if (refine) reversePromptText += `\n\n用户补充的精确风格反推方向（请据此细化重点）：${refine}`;
       }
       const reverseArgs = { prompt: reversePromptText, response_json_schema: reverseSchema, file_urls: reverseFileUrls };
+      reverseArgs.prompt += checks;
       if (model) reverseArgs.model = model;
       // 反推为视觉+复杂Schema的重调用，偶发超时或JSON校验失败时自动重试一次
       let rResult = null;
@@ -1372,6 +1363,7 @@ export default async function(req) {
         : `\n\n请严格以JSON返回，包含title/scene_analysis/repair_prompt_zh/repair_prompt_en/negative_constraints/tags。\n- repair_prompt_zh = 中文修复提示词（可直接复制使用），格式：保持原图……不要改变……只修改以下区域：（根据标注逐一列出修改项）……最终要求……\n- repair_prompt_en = English Repair Prompt\n- negative_constraints = 负向约束（中文）\n- scene_analysis = 中文简述用户标注了哪些区域以及你将如何修复\n- title = 简短中文标题\n- tags = 3-5个中文标签`;
 
       const repairArgs = { prompt: repairPromptText, response_json_schema: REPAIR_SCHEMA, file_urls: repairFileUrls };
+      repairArgs.prompt += checks;
       if (model) repairArgs.model = model;
 
       let repairResult = null;
@@ -1422,6 +1414,7 @@ export default async function(req) {
       videoPrompt += `\n\n请严格以JSON返回。只翻译和具象化用户明确表达的内容，不补全任何未提及维度，enhanced_prompt顺序跟随用户原文。`;
 
       const videoArgs = { prompt: videoPrompt, response_json_schema: VIDEO_DIRECTOR_SCHEMA };
+      videoArgs.prompt += checks;
       if (fileUrls) videoArgs.file_urls = fileUrls;
       if (model) videoArgs.model = model;
 
@@ -1475,6 +1468,7 @@ export default async function(req) {
         batchPrompt += `\n\n请严格以JSON返回。只翻译当前镜头，不要输出其他镜头的内容。只翻译和具象化用户明确表达的内容，不补全任何未提及维度。`;
 
         const batchArgs = { prompt: batchPrompt, response_json_schema: VIDEO_DIRECTOR_SCHEMA };
+        batchArgs.prompt += checks;
         if (model) batchArgs.model = model;
 
         try {
@@ -1562,6 +1556,7 @@ export default async function(req) {
         prompt: `${sheetSystem}${sharedContextInstruction}${sheetPaletteInstruction}${sheetTarget}${sheetFile}\n\n${descBlock}\n\n要求：1) enhanced_prompt 输出英文提示词；2) enhanced_prompt_zh 输出对应中文；3) 简短中文标题(5-12字)；4) 3-5个中文标签。严格以JSON返回。`,
         response_json_schema: SCHEMA
       };
+      sheetArgs.prompt += checks;
       if (fileUrls) sheetArgs.file_urls = fileUrls;
       if (model) sheetArgs.model = model;
       const sResult = await base44.asServiceRole.integrations.Core.InvokeLLM(sheetArgs);
@@ -1628,6 +1623,7 @@ export default async function(req) {
           prompt: `${vpSystem}${sharedContextInstruction}${mvTarget}${vpFile}\n\n${mvDescBlock}\n\n要求：1) enhanced_prompt 输出英文提示词；2) enhanced_prompt_zh 输出对应中文；3) 简短中文标题(5-12字)；4) 3-5个中文标签。严格以JSON返回。`,
           response_json_schema: SCHEMA
         };
+        vpArgs.prompt += checks;
         if (fileUrls) vpArgs.file_urls = fileUrls;
         if (model) vpArgs.model = model;
         try {
@@ -1715,6 +1711,7 @@ export default async function(req) {
 
       if (paletteInstruction) swapPromptText += paletteInstruction;
       const swapArgs = { prompt: swapPromptText, response_json_schema: HOLLYWOOD_SCHEMA, file_urls: swapFileUrls };
+      swapArgs.prompt += checks;
       if (model) swapArgs.model = model;
 
       let swapResult = null;
@@ -1751,15 +1748,16 @@ export default async function(req) {
     const useStructured = isCharacter || isScene;
     const activeSchema = isCharacter ? HOLLYWOOD_SCHEMA : (isScene ? SCENE_SCHEMA : SCHEMA);
     const promptText = isCharacter
-      ? `${systemPrompt}${targetInstruction}${modifyInstruction}${imageInstruction}${examplesText}\n\n用户角色设定：${rawInput}\n\n要求：生成前，务必先执行完整的叙事驱动设计推演——\n第1步 语义锁定：提取用户已明确指定的所有信息(身份/性别/年龄/职业/世界设定/必须保留的特征/服装/颜色/材质/道具/风格/禁止元素)，标记为LOCKED，不得修改；\n第2步 叙事核心：判断这个人物是谁(主角/反派/配角等)、处于什么状态、观众第一眼应读到什么(1-3项)；\n第3步 视觉命题：形成一句话内部视觉命题；\n第4步 从叙事推演视觉：从身份/世界观推导主导形状语言、轮廓、身体比例、面部特征、服装系统、CMF材质矩阵(主色60%+辅色30%+强调色10%)、按场景判断磨损状态(仅当身份/经历/环境/叙事需要才加微观磨损，否则保持工整洁净崭新精致)、道具、标志性特征(1-3个)、审美矛盾；\n第5步 设计优先级：将所有设计信息分为S/A/B/C四级，最终Prompt主要使用S+A，少量B，删除C。\n给出尽量精准、具体、非通用的描述（严禁套话与笼统形容词），再据思考结果填充提示词。\n严格按四模块结构输出，但只输出一条概念设计提示词（不拆分概念设计/电影剧照两套）。\nenhanced_prompt=角色概念设计/设计立绘(Concept Design Sheet/Turnaround)英文工业级工程提示词，按重要性排序(表现媒介→角色身份→叙事核心→主要视觉印象→身体比例→Silhouette→Shape Language→Iconic Features→Costume→Colour System→Material→Props→Trace & Wear→Pose→Camera→Lighting→Background→Rendering Quality)，按模板[Subject+Core Shape Language], full body character concept design sheet, neutral A-pose, turnaround reference, cinematic production design, detailed CMF callouts, authentic [Materials & Textures], [Narrative Wear & Tear], clean solid color background (pure white/black/gray, no clutter/props/environment), even high-definition studio lighting, soft uniform key+fill light, minimal shadows, every body part razor-sharp and clearly visible, ultra-detailed skin texture and fabric details, 8k resolution, octane render, photorealistic concept art masterpiece --ar 16:9 --raw --v 8.2填充并替换占位符为实际内容；\nenhanced_prompt_zh=中文完整角色设计Prompt(可直接用于生图，不是分析报告)；\ncompact_prompt_en=精简版英文Prompt(保留角色身份/核心轮廓/Shape Language/标志性特征/Costume/CMF/展示形式，删除非必要解释)；\nnegative_prompt=英文负向提示(根据用户设定动态生成，参考avoid random accessories/avoid excessive armor/avoid meaningless cybernetic elements/avoid generic AI beauty face/avoid overdesign等，只在相关时使用)；\nsemantic_lock=语义锁定摘要(中文列出用户已明确指定的不可修改的信息)；\ndesign_thesis=角色视觉命题(中文一句话)；\niconic_features=1-3个标志性视觉特征(中文)；\ncolour_palette=色彩系统数组(每个颜色含name/hex/percentage/role，主色60-70%+辅助色20-30%+强调色≤10%)；\nanalysis=中文Markdown完整设计档案分析(模块一概念升华与设计档案+模块二多维视图资产拆解，呈现从叙事到视觉的完整推演链路)；\ntitle=简短中文标题(5-12字)；tags=3-5个中文标签。${isRealisticCharacter ? '本方向为真人写实，系统提示中已注入强制真人写实规范，enhanced_prompt必须完整融入该规范的全部写实要求(ARRI Alexa 65+Cooke复古电影镜头/35mm胶片颗粒Kodak Vision3 500T美学/16:9电影宽银幕强制/超写实可见毛孔皱纹自然瑕疵零修图零修图瑕疵真人质感皮肤更真实跟真人一样/自然光优先真实阴影环境光完全影响肤色/纯色暗调背景戏剧性高对比度电影光影完美勾勒人物身材轮廓/8k逼真写实杰作)，不可省略不可弱化。' : ''}严格以JSON返回。`
+      ? `${systemPrompt}${targetInstruction}${modifyInstruction}${imageInstruction}\n\n用户角色设定：${rawInput}\n\n要求：生成前，务必先执行完整的叙事驱动设计推演——\n第1步 语义锁定：提取用户已明确指定的所有信息(身份/性别/年龄/职业/世界设定/必须保留的特征/服装/颜色/材质/道具/风格/禁止元素)，标记为LOCKED，不得修改；\n第2步 叙事核心：判断这个人物是谁(主角/反派/配角等)、处于什么状态、观众第一眼应读到什么(1-3项)；\n第3步 视觉命题：形成一句话内部视觉命题；\n第4步 从叙事推演视觉：从身份/世界观推导主导形状语言、轮廓、身体比例、面部特征、服装系统、CMF材质矩阵(主色60%+辅色30%+强调色10%)、按场景判断磨损状态(仅当身份/经历/环境/叙事需要才加微观磨损，否则保持工整洁净崭新精致)、道具、标志性特征(1-3个)、审美矛盾；\n第5步 设计优先级：将所有设计信息分为S/A/B/C四级，最终Prompt主要使用S+A，少量B，删除C。\n给出尽量精准、具体、非通用的描述（严禁套话与笼统形容词），再据思考结果填充提示词。\n严格按四模块结构输出，但只输出一条概念设计提示词（不拆分概念设计/电影剧照两套）。\nenhanced_prompt=角色概念设计/设计立绘(Concept Design Sheet/Turnaround)英文工业级工程提示词，按重要性排序(表现媒介→角色身份→叙事核心→主要视觉印象→身体比例→Silhouette→Shape Language→Iconic Features→Costume→Colour System→Material→Props→Trace & Wear→Pose→Camera→Lighting→Background→Rendering Quality)，按模板[Subject+Core Shape Language], full body character concept design sheet, neutral A-pose, turnaround reference, cinematic production design, detailed CMF callouts, authentic [Materials & Textures], [Narrative Wear & Tear], clean solid color background (pure white/black/gray, no clutter/props/environment), even high-definition studio lighting, soft uniform key+fill light, minimal shadows, every body part razor-sharp and clearly visible, ultra-detailed skin texture and fabric details, 8k resolution, octane render, photorealistic concept art masterpiece --ar 16:9 --raw --v 8.2填充并替换占位符为实际内容；\nenhanced_prompt_zh=中文完整角色设计Prompt(可直接用于生图，不是分析报告)；\ncompact_prompt_en=精简版英文Prompt(保留角色身份/核心轮廓/Shape Language/标志性特征/Costume/CMF/展示形式，删除非必要解释)；\nnegative_prompt=英文负向提示(根据用户设定动态生成，参考avoid random accessories/avoid excessive armor/avoid meaningless cybernetic elements/avoid generic AI beauty face/avoid overdesign等，只在相关时使用)；\nsemantic_lock=语义锁定摘要(中文列出用户已明确指定的不可修改的信息)；\ndesign_thesis=角色视觉命题(中文一句话)；\niconic_features=1-3个标志性视觉特征(中文)；\ncolour_palette=色彩系统数组(每个颜色含name/hex/percentage/role，主色60-70%+辅助色20-30%+强调色≤10%)；\nanalysis=中文Markdown完整设计档案分析(模块一概念升华与设计档案+模块二多维视图资产拆解，呈现从叙事到视觉的完整推演链路)；\ntitle=简短中文标题(5-12字)；tags=3-5个中文标签。${isRealisticCharacter ? '本方向为真人写实，系统提示中已注入强制真人写实规范，enhanced_prompt必须完整融入该规范的全部写实要求(ARRI Alexa 65+Cooke复古电影镜头/35mm胶片颗粒Kodak Vision3 500T美学/16:9电影宽银幕强制/超写实可见毛孔皱纹自然瑕疵零修图零修图瑕疵真人质感皮肤更真实跟真人一样/自然光优先真实阴影环境光完全影响肤色/纯色暗调背景戏剧性高对比度电影光影完美勾勒人物身材轮廓/8k逼真写实杰作)，不可省略不可弱化。' : ''}严格以JSON返回。`
       : isScene
-        ? `${systemPrompt}${targetInstruction}${modifyInstruction}${imageInstruction}${examplesText}\n\n用户场景构想：${rawInput}\n\n要求：严格按四模块结构输出。enhanced_prompt=概念设计全景空间(Environment Concept Design/Wide Shot)英文工业级影视美术提示词(含形状语言/光影光谱/材质痕迹熵增/文化互文/镜头规格ARRI Alexa LF/Panavision anamorphic/画幅/参数)；enhanced_prompt_zh=中文；cinematic_prompt=叙事微观特写/空间情绪切片英文工程提示词；cinematic_prompt_zh=中文；negative_prompt=英文负向提示；analysis=中文Markdown四模块完整分析(剧本意象解构/四维空间工程转译/工业级生图提示词/负向与渲染控制)；title=简短中文标题(5-12字)；tags=3-5个中文标签。严格以JSON返回。`
-        : `${systemPrompt}${targetInstruction}${modifyInstruction}${imageInstruction}${examplesText}\n\n用户灵感：${rawInput}\n\n要求：1) enhanced_prompt 输出英文提示词，严格按目标引擎的语法惯例；2) enhanced_prompt_zh 输出对应的中文提示词（同样符合目标引擎惯例）；3) 简短中文标题(5-12字)；4) 3-5个中文标签。严格以JSON返回。`;
+        ? `${systemPrompt}${targetInstruction}${modifyInstruction}${imageInstruction}\n\n用户场景构想：${rawInput}\n\n要求：严格按四模块结构输出。enhanced_prompt=概念设计全景空间(Environment Concept Design/Wide Shot)英文工业级影视美术提示词(含形状语言/光影光谱/材质痕迹熵增/文化互文/镜头规格ARRI Alexa LF/Panavision anamorphic/画幅/参数)；enhanced_prompt_zh=中文；cinematic_prompt=叙事微观特写/空间情绪切片英文工程提示词；cinematic_prompt_zh=中文；negative_prompt=英文负向提示；analysis=中文Markdown四模块完整分析(剧本意象解构/四维空间工程转译/工业级生图提示词/负向与渲染控制)；title=简短中文标题(5-12字)；tags=3-5个中文标签。严格以JSON返回。`
+        : `${systemPrompt}${targetInstruction}${modifyInstruction}${imageInstruction}\n\n用户灵感：${rawInput}\n\n要求：1) enhanced_prompt 输出英文提示词，严格按目标引擎的语法惯例；2) enhanced_prompt_zh 输出对应的中文提示词（同样符合目标引擎惯例）；3) 简短中文标题(5-12字)；4) 3-5个中文标签。严格以JSON返回。`;
 
     const llmArgs = {
       prompt: promptText,
       response_json_schema: activeSchema
     };
+    llmArgs.prompt += checks;
     if (fileUrls) llmArgs.file_urls = fileUrls;
     if (model) llmArgs.model = model;
 
