@@ -102,6 +102,13 @@ export default function ReversePrompt({ onFork = undefined, onSaved, initialCont
   const forkVersion = (run = false) => {
     const draft = copyDraft(images, result, {model, refine,dimension, _run: run ? 'ReversePrompt' : null});
     onFork?.({...draft, text:refine, model});
+    if (run && result?._history) {
+      const prior = result._history;
+      setRefine(prior.context?.refine || '');
+      if (prior._images) setImages(prior._images.map(image =>
+        image.file || image.backup ? {...image,preview:URL.createObjectURL(image.file || image.backup)} : image
+      ));
+    }
   };
   const handleReverse = async () => {
     if (images.length === 0) return;

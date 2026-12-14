@@ -124,8 +124,15 @@ export default function ViewpointPrompt({ onFork = undefined, sharedSubject, onS
   const uploadImages = () => resolveOrderedImageUrls(images, { compressImages, uploadFile: base44.integrations.Core.UploadFile });
 
   const forkVersion = (run = false) => {
-    const draft = copyDraft(images, result, {model, desc,viewType,viewCustom,subject,target:targetKey, _run: run ? 'ViewpointPrompt' : null});
+    const draft = copyDraft(images, result, {model, desc,viewType,viewCustom,subject,target:targetKey, _run: run ? (isMultiView ? 'MultiView' : 'ViewpointPrompt') : null});
     onFork?.({...draft, text:desc, model});
+    if (run && result?._history) {
+      const prior = result._history;
+      setDesc(prior.context?.desc || '');
+      if (prior._images) setImages(prior._images.map(image =>
+        image.file || image.backup ? {...image,preview:URL.createObjectURL(image.file || image.backup)} : image
+      ));
+    }
   };
   const handleGenerate = async () => {
     if (!desc.trim() && images.length === 0) return;
@@ -196,6 +203,7 @@ export default function ViewpointPrompt({ onFork = undefined, sharedSubject, onS
       toast({ title: '一键多视角需要先上传参考图', variant: 'destructive' });
       return;
     }
+    if (multiResult && onFork) return forkVersion(true);
     setMultiLoading(true);
     onTaskStatus?.('running');
     setMultiResult(null);
@@ -227,6 +235,7 @@ export default function ViewpointPrompt({ onFork = undefined, sharedSubject, onS
       setMultiLoading(false);
     }
   };
+  useTaskRun(active, initialContext, 'MultiView', handleMultiView);
 
   return (
     <div className="flex flex-col gap-4">

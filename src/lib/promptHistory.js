@@ -18,7 +18,7 @@ export function usePromptHistory() {
       ...record, rating: null, feedback_scope: draft.scope, ...revisionOf(prev, draft)
     });
     last.current = { ...draft, id: saved.id, root: saved.revision_root, origin: origin?.id };
-    return {...saved, _source: last.current};
+    return {...saved, _source: last.current, _images:images};
   };
 }
 

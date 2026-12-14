@@ -116,6 +116,13 @@ export default function LogicRepair({ onFork = undefined, onSaved, initialContex
   const forkVersion = (run = false) => {
     const draft = copyDraft(images, result, {model, context, hd_upscale:hdUpscale, _run: run ? 'LogicRepair' : null});
     onFork?.({...draft, text:context, model});
+    if (run && result?._history) {
+      const prior = result._history;
+      setContext(prior.context?.context || '');
+      if (prior._images) setImages(prior._images.map(image =>
+        image.file || image.backup ? {...image,preview:URL.createObjectURL(image.file || image.backup)} : image
+      ));
+    }
   };
   const handleRepair = async () => {
     if (images.length === 0) return;

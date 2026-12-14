@@ -251,6 +251,13 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
   const forkVersion = (run = false) => {
     const draft = copyDraft(images, result, {model, raw_input:rawInput, _run: run ? 'PromptEnhancer' : null});
     forkDraft?.({...draft, text:rawInput, model});
+    if (run && result?._history) {
+      const prior = result._history;
+      setRawInput(prior.context?.raw_input || '');
+      if (prior._images) setImages(prior._images.map(image =>
+        image.file || image.backup ? {...image,preview:URL.createObjectURL(image.file || image.backup)} : image
+      ));
+    }
   };
   const handleEnhance = async () => {
     // 优化中再次点击 = 取消
