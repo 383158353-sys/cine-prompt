@@ -821,7 +821,7 @@ async function payloadsFromLocations(locations){
   }catch(error){
     if(payloads.length)return payloads;
     const message=String(error&&error.message||'');
-    if(/未开启|未连接|没有这个接口|拖入服务|助手/.test(message))throw new Error('本机图片拖入服务未开启。请双击“打开局部改图插件.cmd”后重试，或复制图片后按 Ctrl+V，也可点“添加图片”。');
+    if(/未开启|未连接|没有这个接口|拖入服务|助手/.test(message))throw new Error('本机图片拖入服务未开启。请打开「局部改图」助手后重试，也可点“添加图片”。');
     return payloads;
   }
 }
@@ -850,7 +850,7 @@ function releaseDropOverlay(){
   if(dropArm)dropArm.done=true;
   if(armed)voice.request('/drop/hide','POST').catch(()=>{});
 }
-function prewarmDropOverlay(){voice.request('/drop/arm','POST').catch(()=>{});}
+
 async function pollArmedDrop(arm){
   const expires=arm.at+8000;
   while(arm.token===dropPollToken&&!arm.done&&Date.now()<expires){
@@ -939,7 +939,10 @@ function settingsPage(open){settingsOpen=open;navigatePage(open?'settings':'edit
 async function init() {
   bindCriticalActions();
   if (initialized) return; initialized = true;
-  if(typeof navigator!=='undefined'){voice.request('/health').then(data=>console.log('Local voice helper: '+data.state+' '+(data.language||''))).catch(()=>console.log('Local voice helper unavailable; start with the local launcher.'));prewarmDropOverlay();}
+  // Warm the existing drop overlay only after the helper is ready.
+  if(typeof navigator!=='undefined'){
+    voice.ensureHelper().then(()=>voice.request('/drop/arm','POST')).catch(()=>console.log('局部改图助手未连接，使用时将重试。'));
+  }
   try { job = JSON.parse(localStorage.getItem('lk888-job') || 'null'); } catch (_) {}
   if (job && !job.imported && fs.getDataFolder) {
     try {

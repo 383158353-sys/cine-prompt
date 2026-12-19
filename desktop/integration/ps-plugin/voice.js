@@ -1,4 +1,4 @@
-// Talks only to the user's local Windows helper, never to the image API.
+// Talks only to the user's local helper, never to the image API.
 class VoiceController {
   constructor({fetchImpl=fetch,onState=()=>{},onText=()=>{},context=()=>null}={}) {
     this.fetch=fetchImpl;this.onState=onState;this.onText=onText;this.context=context;
@@ -13,17 +13,18 @@ class VoiceController {
     };
     this.connecting=(async()=>{
       try{await probe();return;}catch{}
-      await require('uxp').shell.openExternal('pslocaledit://start');
-      for(let i=0;i<12;i++){
+      try{await require('uxp').shell.openExternal('pslocaledit://start');}
+      catch{throw new Error('本机助手未连接，请打开「局部改图」助手后重试。');}
+      for(let i=0,until=Date.now()+8000;i<27 && Date.now()<until;i++){
         try{await probe();return;}catch{}
         await new Promise(resolve=>setTimeout(resolve,300));
       }
-      throw new Error('局部改图助手未连接');
+      throw new Error('本机助手未连接，请打开「局部改图」助手后重试。');
     })();
     try{return await this.connecting;}finally{this.connecting=null;}
   }
-  async request(path,method='GET',body=null) {
-    if(['/clipboard','/images/prepare','/plugin/update'].includes(path))await this.ensureHelper();
+  async request(path,method='GET',body=null,retryClipboard=true) {
+    if(['/clipboard','/images/prepare','/plugin/update','/pick-images','/annotate/open','/drop/read','/drop/cover'].includes(path))await this.ensureHelper();
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),path==='/plugin/update'?90000:path==='/health'?1000:path.startsWith('/pick-images')?185000:path.startsWith('/images/prepare')?120000:path.startsWith('/clipboard')||path.startsWith('/annotate')||path.startsWith('/drop')?25000:5000);
     const preparing=path.startsWith('/images/prepare');
     try {
@@ -42,10 +43,15 @@ class VoiceController {
       }
       return data;
     } catch(error) {
+      // Only retry a read-only clipboard request if transport died after a successful probe.
+      if(path==='/clipboard' && method==='GET' && retryClipboard &&
+          (error.name==='AbortError'||/fetch|network|connect/i.test(error.message||''))){
+        return this.request(path,method,body,false);
+      }
       if(path==='/plugin/update')throw new Error('在线检查未完成，请确认本机助手支持更新。');
       if(preparing)throw new Error('本机助手未开启。');
       if(error.sessionGone)throw error;
-      if(error.name==='AbortError'||/fetch|network|connect/i.test(error.message||''))throw new Error((path.startsWith('/clipboard')?'本机截图粘贴服务':path.startsWith('/drop')?'本机图片拖入服务':path.startsWith('/annotate')?'本机图片标注服务':'本机语音服务')+'未连接。请双击“打开局部改图插件.cmd”后重试。');
+      if(error.name==='AbortError'||/fetch|network|connect/i.test(error.message||''))throw new Error((path.startsWith('/clipboard')?'本机截图粘贴服务':path.startsWith('/drop')?'本机图片拖入服务':path.startsWith('/annotate')?'本机图片标注服务':'本机语音服务')+'未连接。请打开「局部改图」助手后重试。');
       throw error;
     } finally {clearTimeout(timer);}
   }
