@@ -33,3 +33,15 @@ test('denied launch allows retry and does not direct Mac users to cmd',async()=>
   assert.equal(calls.length,4);
   assert.doesNotMatch(src('voice.js')+src('main.js'),/打开局部改图插件\.cmd/);
 });
+test('clipboard transport loss after health check retries once, never sends a generation',async()=>{
+  const {voice}=setup(true);
+  const paths=[];
+  voice.fetch=async url=>{
+    const path=new URL(url).pathname;
+    paths.push(path);
+    if(path==='/clipboard')throw Error('network');
+    return {ok:true,json:async()=>({service:'ps-local-edit-helper'})};
+  };
+  await assert.rejects(voice.request('/clipboard'),/截图粘贴服务未连接/);
+  assert.deepEqual(paths,['/health','/clipboard','/health','/clipboard']);
+});
