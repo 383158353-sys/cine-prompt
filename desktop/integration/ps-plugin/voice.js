@@ -23,8 +23,8 @@ class VoiceController {
     })();
     try{return await this.connecting;}finally{this.connecting=null;}
   }
-  async request(path,method='GET',body=null) {
-    if(['/clipboard','/images/prepare','/plugin/update'].includes(path))await this.ensureHelper();
+  async request(path,method='GET',body=null,retryClipboard=true) {
+    if(['/clipboard','/images/prepare','/plugin/update','/pick-images','/annotate/open','/drop/read','/drop/cover'].includes(path))await this.ensureHelper();
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),path==='/plugin/update'?90000:path==='/health'?1000:path.startsWith('/pick-images')?185000:path.startsWith('/images/prepare')?120000:path.startsWith('/clipboard')||path.startsWith('/annotate')||path.startsWith('/drop')?25000:5000);
     const preparing=path.startsWith('/images/prepare');
     try {
@@ -43,6 +43,11 @@ class VoiceController {
       }
       return data;
     } catch(error) {
+      // Only retry a read-only clipboard request if transport died after a successful probe.
+      if(path==='/clipboard' && method==='GET' && retryClipboard &&
+          (error.name==='AbortError'||/fetch|network|connect/i.test(error.message||''))){
+        return this.request(path,method,body,false);
+      }
       if(path==='/plugin/update')throw new Error('在线检查未完成，请确认本机助手支持更新。');
       if(preparing)throw new Error('本机助手未开启。');
       if(error.sessionGone)throw error;
