@@ -1,3 +1,4 @@
+import { psPayload } from '@/lib/psPromptNumbers';
 import { copyDraft, useTaskRun, usePromptHistory, restoreHistory } from '@/lib/promptHistory';
 import React, { useState, useRef, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
@@ -162,12 +163,12 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
     let cancelled=false;
     fetch(`/api/local/bridge-session?id=${encodeURIComponent(id)}`,{signal:controller.signal}).then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.error);return data;}).then(async session=>{
       if(cancelled || session.id !== id)return;
-      const originals = await Promise.all((session.images || []).map(async image => {
+      const originals = await Promise.all((session.images || []).map(async (image, index) => {
         const response = await fetch(image.url,{signal:controller.signal});
         if (!response.ok) throw new Error('PS 参考图读取失败');
         const blob = await response.blob();
         const backup = new File([blob], image.name || 'image.png', {type:blob.type});
-        return {file:null, preview:URL.createObjectURL(backup), url:image.url, backup, bridgeOriginal:true, name:image.name};
+        return {file:null, preview:URL.createObjectURL(backup), url:image.url, backup, bridgeOriginal:true, psSlot:index + 1, name:image.name};
       }));
       if (cancelled) { originals.forEach(image=>URL.revokeObjectURL(image.preview)); return; }
       setRestoreCtx(null);
@@ -345,7 +346,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
       setResult({ ...data, _history: historyRecord, _fileUrls: fileUrls, final_prompt: finalPrompt.en, final_prompt_zh: finalPrompt.zh });
       onTaskStatus?.('done');
       if(bridgeSessionId && !bridgeCompleted){
-        const response=await fetch('/api/local/bridge-session/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:bridgeSessionId,prompt:finalPrompt.zh || data.enhanced_prompt_zh || finalPrompt.en || data.enhanced_prompt,prompt_en:finalPrompt.en || data.enhanced_prompt || '',prompt_zh:finalPrompt.zh || data.enhanced_prompt_zh || '',images:bridgeAddedImages})});
+        const response=await fetch('/api/local/bridge-session/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(psPayload({id:bridgeSessionId,prompt:finalPrompt.zh || data.enhanced_prompt_zh || finalPrompt.en || data.enhanced_prompt,prompt_en:finalPrompt.en || data.enhanced_prompt || '',prompt_zh:finalPrompt.zh || data.enhanced_prompt_zh || '',images:bridgeAddedImages}, images, bridgeOriginalCount))});
         const completed=await response.json();if(!response.ok)throw new Error(completed.error || '回传 Photoshop 失败');
         setBridgeCompleted(true);toast({title:'已回传 Photoshop',description:bridgeAddedImages.length?`提示词和 ${bridgeAddedImages.length} 张新增图片已同步`:'优化提示词已填回 PS'});
       }
@@ -530,7 +531,7 @@ export default function PromptEnhancer({ onSaved, compact = false, active = true
             const compressed = await compressImages(newFiles);
             if (compressed.length > available) throw new Error(`PS 最多接收 6 张图片，当前还可添加 ${available} 张。请删除多余参考图后再增强。`);
             const addedImages = await Promise.all(compressed.map(async (file, index) => ({ name: newFiles[index]?.name || `影词魔方新增图片${index + 1}.webp`, data: await fileDataUrl(file) })));
-            const response = await fetch('/api/local/bridge-session/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: bridgeSessionId, prompt, prompt_en, prompt_zh, images: addedImages }) });
+            const response = await fetch('/api/local/bridge-session/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(psPayload({ id: bridgeSessionId, prompt, prompt_en, prompt_zh, images: addedImages }, images, bridgeOriginalCount)) });
             const completed = await response.json();
             if (!response.ok) throw new Error(completed.error || '回传 Photoshop 失败');
             setBridgeCompleted(true);
