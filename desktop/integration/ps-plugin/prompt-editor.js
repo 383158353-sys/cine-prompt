@@ -113,26 +113,42 @@ class PromptEditor {
     else {node.value=original.slice(0,start)+text+original.slice(end);node.selectionStart=node.selectionEnd=start+text.length;}
     this.changed();
   }
+  async nativeContents(){
+    let timer;
+    try{
+      return await Promise.race([this.clipboard?.getContent()||{},new Promise(resolve=>{timer=setTimeout(()=>resolve({}),1200);})])||{};
+    }catch{return {};}finally{clearTimeout(timer);}
+  }
+  async nativeImage(contents){
+    for(const [type,value] of Object.entries(contents)){
+      if(!/^image\/(png|jpeg|webp)$/i.test(type))continue;
+      if(typeof value==='string'&&/^data:image\/(png|jpeg|webp);base64,/i.test(value))return value;
+      const raw=typeof value?.arrayBuffer==='function'?await value.arrayBuffer():value;
+      const bytes=raw instanceof ArrayBuffer?new Uint8Array(raw):ArrayBuffer.isView(raw)?new Uint8Array(raw.buffer,raw.byteOffset,raw.byteLength):null;
+      if(!bytes?.length)continue;
+      if(bytes.length>104857600)throw Error('每张图片不超过 100MB。');
+      const parts=[];
+      for(let i=0;i<bytes.length;i+=8190)parts.push(btoa(String.fromCharCode(...bytes.subarray(i,i+8190))));
+      return 'data:'+type.toLowerCase()+';base64,'+parts.join('');
+    }
+    return '';
+  }
   async pasteFallback(expected){
     if(this.busy||this.pasting)return;this.pasting=true;
     const snap=expected&&typeof expected==='object'&&typeof expected.value==='string'?expected:this.captureSelection();
     const expectedContext=snap.context??this.context();
     try{
       if(this.context()!==expectedContext)return;
-      let contents={};try{contents=await this.clipboard?.getContent();}catch(_){}
+      const contents=await this.nativeContents();
+      const image=await this.nativeImage(contents).catch(()=>'');
       if(this.context()!==expectedContext||this.busy)return;
-      for(const [type,value] of Object.entries(contents||{})){
-        if(/^image\/(png|jpeg|webp)$/i.test(type)){
-          if(typeof value==='string'&&value.startsWith('data:image/')){this.restorePrompt(snap);await this.onImage(value);this.onNotice('截图已添加到参考图。');return;}
-          if(value instanceof ArrayBuffer || ArrayBuffer.isView(value)){const bytes=value instanceof ArrayBuffer?new Uint8Array(value):new Uint8Array(value.buffer,value.byteOffset,value.byteLength);const encoded=Array.from(bytes,b=>String.fromCharCode(b)).join('');const mime=type.toLowerCase();this.restorePrompt(snap);await this.onImage('data:'+mime+';base64,'+btoa(encoded));this.onNotice('截图已添加到参考图。');return;}
-        }
-      }
+      if(image){this.restorePrompt(snap);await this.onImage(image);this.onNotice('截图已添加到参考图。');return;}
+      if(typeof contents['text/plain']==='string'&&contents['text/plain'].length){this.applyClipboardText(snap,contents['text/plain']);this.onNotice('');return;}
       let data={},bridgeError=null;
       try{data=await this.readImageClipboard();}catch(error){bridgeError=error;}
       if(this.context()!==expectedContext||this.busy)return;
       if(typeof data.image==='string'){this.restorePrompt(snap);await this.onImage(data.image);this.onNotice('截图已添加到参考图。');return;}
       if(typeof data.text==='string'&&data.text.length){this.applyClipboardText(snap,data.text);this.onNotice('');return;}
-      if(typeof contents?.['text/plain']==='string'&&contents['text/plain'].length){this.applyClipboardText(snap,contents['text/plain']);this.onNotice('');return;}
       this.onNotice(bridgeError?.message||'剪贴板里没有文字或截图。',!!bridgeError);
       if(typeof this.node.focus==='function')this.node.focus();
     }catch(error){this.onNotice(error.message||'粘贴失败，请重新复制后再试。',true);}
@@ -142,24 +158,15 @@ class PromptEditor {
     if(this.busy||this.pasting)return;
     this.pasting=true;const context=this.context();
     try{
-      let bridgeError=null;
-      try{
+      let image=await this.nativeImage(await this.nativeContents()).catch(()=>'');
+      if(context!==this.context()||this.busy)return;
+      if(!image){
         const data=await this.readImageClipboard();
         if(context!==this.context()||this.busy)return;
-        if(typeof data.image==='string'){await this.onImage(data.image);this.onNotice('图片已添加到参考图。');return;}
-      }catch(error){bridgeError=error;}
-      let contents={};try{contents=await Promise.race([this.clipboard?.getContent()||Promise.resolve({}),new Promise(resolve=>setTimeout(()=>resolve({}),1200))]);}catch(_){}
-      if(context!==this.context()||this.busy)return;
-      for(const [type,value] of Object.entries(contents||{})){
-        if(!/^image\/(png|jpeg|webp)$/i.test(type))continue;
-        if(typeof value==='string'&&value.startsWith('data:image/')){await this.onImage(value);this.onNotice('截图已添加到参考图。');return;}
-        if(value instanceof ArrayBuffer||ArrayBuffer.isView(value)){
-          const bytes=value instanceof ArrayBuffer?new Uint8Array(value):new Uint8Array(value.buffer,value.byteOffset,value.byteLength);
-          let encoded='';for(const byte of bytes)encoded+=String.fromCharCode(byte);
-          await this.onImage('data:'+type.toLowerCase()+';base64,'+btoa(encoded));this.onNotice('截图已添加到参考图。');return;
-        }
+        image=data?.image;
       }
-      throw bridgeError||new Error('剪贴板中没有图片，请先复制截图或图片文件。');
+      if(!image)throw new Error('剪贴板中没有图片。也可点＋选择图片。');
+      await this.onImage(image);this.onNotice('图片已添加到参考图。');
     }catch(error){this.onNotice(error.message||'粘贴图片失败。',true);}
     finally{this.pasting=false;}
   }
