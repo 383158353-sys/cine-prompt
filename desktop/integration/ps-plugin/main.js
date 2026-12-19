@@ -669,7 +669,7 @@ async function commitDropped(added,target,note=''){
   await saveCurrent();
   status((replacing?'已替换目标图片。':'已添加 '+added.length+' 张参考图，可在提示词中用图片编号引用。')+note);
 }
-async function addFiles(files, target = null) {
+async function addFiles(files, target = null, expectedJob=selectedJobId) {
   const incoming=Array.from(files||[]);
   if(!incoming.length)return;
   const replacing=target?.kind==='reference'||target?.kind==='source';
@@ -693,6 +693,7 @@ async function addFiles(files, target = null) {
     const base=String(file.name||String(file.path||file.nativePath||'').split(/[\\/]/).pop()||'拖入图片');
     added.push({name:(imageExtension(base)?base:base.replace(/\.$/,'')+'.'+safe).slice(0,150),data:'data:image/'+(safe==='jpg'?'jpeg':safe)+';base64,'+fileUtils.arrayBufferToBase64(buffer)});
   }
+  if(expectedJob!==selectedJobId)return;
   await commitDropped(added,target);
 }
 async function addReferencePayloads(items,target=null,note=''){
@@ -1013,6 +1014,15 @@ async function init() {
   $('add-reference').addEventListener('click',()=>withBusy(async()=>{
     status('请选择要添加的参考图片…');
     const context=selectedJobId;
+    if(typeof fs.getFileForOpening==='function'){
+      const picked=await fs.getFileForOpening({types:['png','jpg','jpeg','webp'],allowMultiple:true});
+      if(context!==selectedJobId)return;
+      const files=Array.isArray(picked)?picked:(picked?[picked]:[]);
+      if(!files.length){status('已取消添加图片。');return;}
+      await addFiles(files,null,context);
+      $('input-notice').textContent='';
+      return;
+    }
     const result=await voice.request('/pick-images');
     if(context!==selectedJobId)return;
     const images=Array.isArray(result.images)?result.images:[];
